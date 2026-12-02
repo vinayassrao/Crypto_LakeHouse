@@ -113,11 +113,17 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
 - **Quote Filtering & Live FX Conversion:** Filter pairs by quote currency (`USD`, `EUR`, `GBP`) and convert dashboard prices/notional values across `Native Quote`, `USD`, `EUR`, `GBP`, `INR`, and `JPY` using Coinbase's public exchange-rates API.
 - **Multi-Currency Comparison:** Compare up to 5 pairs side-by-side on a normalized `%` change chart and inspect all tracked pairs in the overview table.
 
-### Django Endpoints
+### Django Pages & Endpoints
 
-- `/` — Interactive dashboard (live price & auto-updating chart, quote filter, pair selector, FX display currency, multi-pair comparison chart, hourly close chart, daily volume chart, reconciliation table, recent trades)
+For a detailed walkthrough of every tab, chart, filter, and badge, see the [User & Navigation Guide](docs/USER_GUIDE.md).
+
+- `/` — **Overview** (live price card, multi-pair normalized comparison, multi-currency market table with 14d sparklines, pipeline & QA snapshot)
+- `/live/` — **Live Stream** (real-time price chart with Postgres Stream vs Coinbase Spot toggle, pause/poll controls, and recent streamed trades)
+- `/analytics/` — **Analytics & OHLC** (350-day historical candlestick + volume chart with zoom/hourly toggle, multi-pair normalized performance, and ingest vs official volume history)
+- `/pipeline/` — **Pipeline & QA** (`raw_trades`, `raw_candles`, `fact_trades`, reconciliation health score, reconciliation audit table, and JSON API / Admin links)
 - `/api/health/` — PostgreSQL connectivity and row counts across raw & analytics tables
 - `/api/live/?pair=BTC-USD&currency=NATIVE&source=auto` — Real-time price tick and stream points from `public.raw_trades` with Coinbase spot ticker fallback
+- `/api/candles/?pair=BTC-USD&days=350&currency=NATIVE` — Historical daily OHLCV candles from `analytics.stg_candles`
 - `/api/currencies/` — Supported display currencies, active quote currencies, and live Coinbase FX rates
 - `/api/pairs/?quote=ALL` — Available trading pairs (optionally filtered by quote currency)
 - `/api/overview/?quote=ALL&currency=NATIVE` — Multi-pair market overview across all tracked currencies

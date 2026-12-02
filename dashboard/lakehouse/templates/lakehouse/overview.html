@@ -1,0 +1,236 @@
+{% extends "lakehouse/base.html" %}
+{% load lakehouse_extras %}
+
+{% block title %}Overview · Crypto Lakehouse{% endblock %}
+
+{% block content %}
+<div class="grid-2" style="display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; align-items: start;">
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div style="font-size: 0.92rem; font-weight: 600;">{{ selected_pair }} Live Price</div>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span class="big-price num" id="ovLivePrice">
+            {{ latest_price|fmt_price:currency_symbol }}
+          </span>
+          {% if change_24h is not None %}
+            <span class="badge {% if change_24h >= 0 %}badge-up{% else %}badge-down{% endif %}">
+              {{ change_24h|fmt_pct }}
+            </span>
+          {% endif %}
+        </div>
+        <div class="muted" style="font-size: 0.82rem;">Multi-pair normalized comparison and live stream</div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
+        <div class="segmented" id="ovSourceToggle">
+          <button type="button" class="seg-btn active" data-source="auto">Postgres Stream</button>
+          <button type="button" class="seg-btn" data-source="coinbase">Coinbase Spot</button>
+        </div>
+        <button type="button" class="btn" id="ovPauseBtn">|| Pause</button>
+      </div>
+    </div>
+    <div style="height: 310px; position: relative;">
+      <canvas id="ovHeroChart"></canvas>
+    </div>
+  </section>
+
+  <div style="display: flex; flex-direction: column; gap: 18px;">
+    <section class="card">
+      <div class="card-head" style="margin-bottom: 6px;">
+        <h2 class="card-title">Multi-Currency Market Overview</h2>
+        <span class="muted" style="font-size: 0.78rem;">Display: {{ effective_currency }}</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Currency</th>
+              <th>Price</th>
+              <th>24h Change</th>
+              <th style="width: 96px;">Trend (14d)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in overview|slice:":6" %}
+              <tr>
+                <td>
+                  <a href="?pair={{ row.product_id }}&quote={{ selected_quote }}&currency={{ selected_currency }}" style="font-weight: 600;">
+                    {{ row.product_id }}
+                  </a>
+                </td>
+                <td class="num">{{ row.display_price|fmt_price:row.currency_symbol }}</td>
+                <td class="num {% if row.change_24h_pct is not None %}{% if row.change_24h_pct >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
+                  {{ row.change_24h_pct|fmt_pct }}
+                </td>
+                <td>
+                  <canvas class="sparkline" data-points="{{ row.sparkline|join:',' }}" data-up="{% if row.change_24h_pct is not None and row.change_24h_pct < 0 %}0{% else %}1{% endif %}" width="90" height="26"></canvas>
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="4" class="muted">No overview rows yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head" style="margin-bottom: 10px;">
+        <h2 class="card-title">Pipeline &amp; Reconciliation Snapshot</h2>
+        <a href="/pipeline/{{ query_suffix }}" class="muted" style="font-size: 0.8rem;">View all →</a>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 18px;">
+        <div>
+          <div style="font-size: 0.82rem; font-weight: 600; margin-bottom: 8px;">Pipeline Metrics</div>
+          <table>
+            <tbody>
+              <tr>
+                <td><span style="color: var(--sage);">●</span> raw_trades</td>
+                <td class="num" id="ovRawTrades" style="text-align: right; font-weight: 650;">{{ status.counts.raw_trades|fmt_int }}</td>
+              </tr>
+              <tr>
+                <td><span style="color: var(--sage);">●</span> raw_candles</td>
+                <td class="num" style="text-align: right; font-weight: 650;">{{ status.counts.raw_candles|fmt_int }}</td>
+              </tr>
+              <tr>
+                <td><span style="color: var(--sage);">●</span> fact_trades</td>
+                <td class="num" style="text-align: right; font-weight: 650;">{{ status.counts.fact_trades|fmt_int }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div style="font-size: 0.82rem; font-weight: 600; margin-bottom: 8px;">Data Quality Alerts</div>
+          <table>
+            <tbody>
+              {% for alert in recon_alerts|slice:":3" %}
+                <tr>
+                  <td style="font-weight: 500;">{{ alert.product_id }}</td>
+                  <td style="text-align: right;"><span class="badge badge-{{ alert.status }}">{{ alert.status }}</span></td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="2" class="muted">No reconciliation alerts yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{{ compare_perf|json_script:"ov-compare-data" }}
+<script>
+  const comparePerf = JSON.parse(document.getElementById("ov-compare-data").textContent || "{}");
+  const palette = ["#c46e42", "#262b29", "#7c967a", "#858279", "#3f6a47"];
+  const pairKeys = Object.keys(comparePerf).filter(k => (comparePerf[k] || []).length > 0);
+
+  if (window.Chart && pairKeys.length) {
+    const labels = comparePerf[pairKeys[0]].map(p => p.day);
+    const datasets = pairKeys.map((p, idx) => ({
+      label: p,
+      data: comparePerf[p].map(pt => pt.pct_change),
+      borderColor: palette[idx % palette.length],
+      backgroundColor: idx === 0 ? "rgba(196, 110, 66, 0.14)" : "rgba(38, 43, 41, 0.05)",
+      borderWidth: 2,
+      pointRadius: 2,
+      tension: 0.35,
+      fill: idx === 0
+    }));
+    new Chart(document.getElementById("ovHeroChart"), {
+      type: "line",
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#1c211e", boxWidth: 12 } } },
+        scales: {
+          x: { ticks: { color: "#686d67", maxTicksLimit: 7 }, grid: { color: "#eceae2" } },
+          y: {
+            ticks: { color: "#686d67", callback: v => `${v > 0 ? "+" : ""}${v}%` },
+            grid: { color: "#eceae2" }
+          }
+        }
+      }
+    });
+  }
+
+  document.querySelectorAll("canvas.sparkline").forEach(canvas => {
+    const raw = (canvas.dataset.points || "").split(",").filter(Boolean).map(Number);
+    if (!raw.length || !window.Chart) return;
+    const isUp = canvas.dataset.up === "1";
+    const color = isUp ? "#3f6a47" : "#c46e42";
+    new Chart(canvas, {
+      type: "line",
+      data: {
+        labels: raw.map((_, i) => i),
+        datasets: [{
+          data: raw,
+          borderColor: color,
+          backgroundColor: isUp ? "rgba(63, 106, 71, 0.12)" : "rgba(196, 110, 66, 0.12)",
+          borderWidth: 1.6,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: true
+        }]
+      },
+      options: {
+        responsive: false,
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: { x: { display: false }, y: { display: false } }
+      }
+    });
+  });
+
+  let ovPaused = false;
+  let ovSource = "auto";
+  let ovAbort = null;
+  const ovPriceEl = document.getElementById("ovLivePrice");
+  const ovRawEl = document.getElementById("ovRawTrades");
+
+  async function pollOverviewLive() {
+    if (ovPaused) return;
+    if (ovAbort) ovAbort.abort();
+    ovAbort = new AbortController();
+    const url = `/api/live/?pair={{ selected_pair|escapejs }}&currency={{ selected_currency|escapejs }}&source=${ovSource}`;
+    try {
+      const res = await fetch(url, { signal: ovAbort.signal });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.latest && data.latest.price != null) {
+        const num = Number(data.latest.price);
+        const dec = num > 0 && num < 10 ? 4 : 2;
+        ovPriceEl.textContent = (data.currency_symbol || "") + num.toLocaleString(undefined, {
+          minimumFractionDigits: dec, maximumFractionDigits: dec
+        });
+      }
+      if (data.raw_trades_total != null) {
+        ovRawEl.textContent = Number(data.raw_trades_total).toLocaleString();
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") console.warn(e);
+    }
+  }
+
+  document.querySelectorAll("#ovSourceToggle .seg-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#ovSourceToggle .seg-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      ovSource = btn.dataset.source;
+      pollOverviewLive();
+    });
+  });
+
+  document.getElementById("ovPauseBtn").addEventListener("click", function () {
+    ovPaused = !ovPaused;
+    this.textContent = ovPaused ? "▶ Resume" : "|| Pause";
+    document.getElementById("globalLiveBadge").classList.toggle("paused", ovPaused);
+    if (!ovPaused) pollOverviewLive();
+  });
+
+  setInterval(pollOverviewLive, 3000);
+  pollOverviewLive();
+</script>
+{% endblock %}

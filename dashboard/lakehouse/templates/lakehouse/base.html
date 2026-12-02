@@ -1,0 +1,358 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Crypto Lakehouse{% endblock %}</title>
+  <link rel="icon" type="image/jpeg" href="{% static 'lakehouse/logo.jpg' %}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f3ec;
+      --surface: #fcfcf8;
+      --surface-alt: #f8f7f2;
+      --border: #e3e1d6;
+      --border-strong: #d0cdc0;
+      --text: #1c211e;
+      --muted: #686d67;
+      --charcoal: #262b29;
+      --sage: #3f6a47;
+      --sage-soft: #e6efe7;
+      --sage-bar: #7c967a;
+      --terra: #b4653e;
+      --terra-soft: #f7eae2;
+      --terra-line: #c46e42;
+      --stone: #858279;
+      --stone-soft: #eceae2;
+      --shadow: 0 1px 2px rgba(28, 33, 30, 0.04);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .topbar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+    .nav-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+    .nav-tab {
+      padding: 7px 14px;
+      border-radius: 9px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--muted);
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-tab:hover { background: var(--surface-alt); color: var(--text); }
+    .nav-tab.active {
+      background: var(--charcoal);
+      color: #ffffff;
+    }
+    .nav-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .nav-right a:hover { color: var(--text); }
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 24px 28px;
+    }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .filter-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill-select {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      box-shadow: var(--shadow);
+    }
+    .pill-select select {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+      outline: none;
+    }
+    .status-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .live-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      background: var(--sage-soft);
+      color: var(--sage);
+      border: 1px solid #cfe0d1;
+    }
+    .live-chip.paused {
+      background: var(--stone-soft);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--sage);
+      animation: pulse 1.6s infinite;
+    }
+    .live-chip.paused .live-dot { background: var(--stone); animation: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.25); }
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+    .btn:hover { background: var(--surface-alt); border-color: var(--border-strong); }
+    .btn-dark {
+      background: var(--charcoal);
+      color: #fff;
+      border-color: var(--charcoal);
+    }
+    .btn-dark:hover { background: #191d1b; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title { margin: 0; font-size: 1.04rem; font-weight: 650; }
+    .muted { color: var(--muted); }
+    .alert-banner {
+      background: var(--terra-soft);
+      color: #7c3b1b;
+      border: 1px solid #e4baa3;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+    }
+    .alert-banner.info {
+      background: var(--stone-soft);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .badge-OK { background: var(--sage); color: #fff; }
+    .badge-DIVERGENT { background: var(--terra); color: #fff; }
+    .badge-NO_STREAM_DATA, .badge-PENDING { background: var(--stone); color: #fff; }
+    .badge-up { background: var(--sage-soft); color: var(--sage); }
+    .badge-down { background: var(--terra-soft); color: var(--terra); }
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td {
+      text-align: left;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+    tbody tr:last-child td { border-bottom: none; }
+    .num { font-variant-numeric: tabular-nums; }
+    .pos { color: var(--sage); font-weight: 600; }
+    .neg { color: var(--terra); font-weight: 600; }
+    .big-price { font-size: 2rem; font-weight: 750; letter-spacing: -0.02em; margin: 2px 0; }
+    @media (max-width: 960px) {
+      .grid-2 { grid-template-columns: 1fr !important; }
+      .kpi-row-4 { grid-template-columns: repeat(2, 1fr) !important; }
+    }
+  </style>
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/{{ query_suffix }}">
+        <img src="{% static 'lakehouse/logo.jpg' %}" alt="Crypto Lakehouse" class="brand-logo" />
+        <span>Crypto Lakehouse</span>
+      </a>
+      <div class="nav-tabs">
+        <a class="nav-tab {% if active_tab == 'overview' %}active{% endif %}" href="/{{ query_suffix }}">Overview</a>
+        <a class="nav-tab {% if active_tab == 'live' %}active{% endif %}" href="/live/{{ query_suffix }}">Live Stream</a>
+        <a class="nav-tab {% if active_tab == 'analytics' %}active{% endif %}" href="/analytics/{{ query_suffix }}">Analytics &amp; OHLC</a>
+        <a class="nav-tab {% if active_tab == 'pipeline' %}active{% endif %}" href="/pipeline/{{ query_suffix }}">Pipeline &amp; QA</a>
+      </div>
+      <div class="nav-right">
+        <a href="/admin/">Admin</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <form method="get" class="filter-bar" id="globalFilterForm">
+      <div class="filter-controls">
+        <label class="pill-select">
+          <span>Base Asset:</span>
+          <select name="pair" onchange="this.form.submit()">
+            {% for p in pairs %}
+              <option value="{{ p }}" {% if p == selected_pair %}selected{% endif %}>{{ p }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="pill-select">
+          <span>Quote:</span>
+          <select name="quote" onchange="this.form.submit()">
+            <option value="ALL" {% if selected_quote == "ALL" %}selected{% endif %}>All</option>
+            {% for q in quote_currencies %}
+              <option value="{{ q }}" {% if q == selected_quote %}selected{% endif %}>{{ q }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="pill-select">
+          <span>FX Display:</span>
+          <select name="currency" onchange="this.form.submit()">
+            {% for c in display_currencies %}
+              <option value="{{ c }}" {% if c == selected_currency %}selected{% endif %}>
+                {% if c == "NATIVE" %}Native{% else %}{{ c }}{% endif %}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="status-actions">
+        <span class="live-chip" id="globalLiveBadge"><span class="live-dot"></span>LIVE</span>
+        <button type="submit" class="btn">↻ Refresh</button>
+      </div>
+    </form>
+
+    {% if not status.db_connected %}
+      <div class="alert-banner">
+        <strong>Warehouse Postgres is not reachable.</strong>
+        Start PostgreSQL / Docker infrastructure and check your <code>.env</code> settings.
+        <small>({{ status.error }})</small>
+      </div>
+    {% elif status.counts.fact_trades is None or status.counts.reconciliation is None %}
+      <div class="alert-banner info">
+        <strong>Connected to Postgres, waiting for dbt analytics models.</strong>
+        Run <code>cd dbt &amp;&amp; dbt run --profiles-dir .</code> to populate the <code>analytics</code> schema.
+      </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,95 @@
+{% extends "lakehouse/base.html" %}
+{% load lakehouse_extras %}
+
+{% block title %}Pipeline &amp; QA · Crypto Lakehouse{% endblock %}
+
+{% block content %}
+<section class="kpi-row-4" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px;">
+  <div class="card">
+    <div class="muted" style="font-size: 0.85rem; font-weight: 600;">raw_trades · <span style="font-weight: 400;">Postgres</span></div>
+    <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
+      <span style="font-size: 1.85rem; font-weight: 750;" class="num">{{ status.counts.raw_trades|fmt_int }}</span>
+      <span class="live-chip" style="padding: 2px 8px; font-size: 0.7rem;"><span class="live-dot"></span>LIVE</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted" style="font-size: 0.85rem; font-weight: 600;">raw_candles · <span style="font-weight: 400;">Batch</span></div>
+    <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+      <span style="color: var(--sage); font-size: 1rem;">●</span>
+      <span style="font-size: 1.85rem; font-weight: 750;" class="num">{{ status.counts.raw_candles|fmt_int }}</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted" style="font-size: 0.85rem; font-weight: 600;">fact_trades · <span style="font-weight: 400;">dbt Mart</span></div>
+    <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+      <span style="color: var(--sage); font-size: 1rem;">●</span>
+      <span style="font-size: 1.85rem; font-weight: 750;" class="num">{{ status.counts.fact_trades|fmt_int }}</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted" style="font-size: 0.85rem; font-weight: 600;">Reconciliation Health</div>
+    <div style="margin-top: 8px; font-size: 1.85rem; font-weight: 750; color: var(--sage);" class="num">
+      {{ recon_health.ok_pct }}% OK
+    </div>
+    <div class="muted" style="font-size: 0.76rem;">
+      {{ recon_health.OK }} OK · {{ recon_health.DIVERGENT }} Divergent · {{ recon_health.NO_STREAM_DATA }} No Stream
+    </div>
+  </div>
+</section>
+
+<div class="grid-2" style="display: grid; grid-template-columns: 1.65fr 1fr; gap: 18px; align-items: start;">
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Stream vs Official Candles Reconciliation</h2>
+      <span class="muted" style="font-size: 0.8rem;">analytics.reconciliation</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Day (UTC)</th>
+            <th>Pair</th>
+            <th>Stream Volume</th>
+            <th>Official Volume</th>
+            <th>Diff</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in reconciliation %}
+            <tr>
+              <td class="num muted">{{ row.day }}</td>
+              <td style="font-weight: 600;">{{ row.product_id }}</td>
+              <td class="num">{{ row.my_volume|fmt_vol }}</td>
+              <td class="num">{{ row.official_volume|fmt_vol }}</td>
+              <td class="num {% if row.diff_pct is not None %}{% if row.diff_pct >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
+                {{ row.diff_pct|fmt_pct }}
+              </td>
+              <td><span class="badge badge-{{ row.status }}">{{ row.status }}</span></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="muted">No reconciliation rows available yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="api-access">
+    <div class="card-head">
+      <h2 class="card-title">JSON API &amp; Admin Access</h2>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;">
+      {% for ep in api_endpoints %}
+        <a href="{{ ep.path }}" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-alt);">
+          <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;">{{ ep.path }}</span>
+          <span class="badge" style="background: var(--surface); border: 1px solid var(--border); color: var(--muted);">JSON</span>
+        </a>
+      {% endfor %}
+    </div>
+    <a href="/admin/" class="btn btn-dark" style="width: 100%; justify-content: center; padding: 10px 14px;">
+      Open Django Admin ↗
+    </a>
+  </section>
+</div>
+{% endblock %}

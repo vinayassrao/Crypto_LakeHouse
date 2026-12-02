@@ -1,0 +1,222 @@
+{% extends "lakehouse/base.html" %}
+{% load lakehouse_extras %}
+
+{% block title %}Live Stream · Crypto Lakehouse{% endblock %}
+
+{% block content %}
+<div class="grid-2" style="display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start;">
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div style="font-size: 0.95rem; font-weight: 650;">{{ selected_pair }} Real-Time Stream</div>
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 4px; flex-wrap: wrap;">
+          <span class="big-price num" id="livePriceValue">{{ latest_price|fmt_price:currency_symbol }}</span>
+          {% if change_24h is not None %}
+            <span class="badge {% if change_24h >= 0 %}badge-up{% else %}badge-down{% endif %}">
+              {{ change_24h|fmt_pct }}
+            </span>
+          {% endif %}
+        </div>
+        <div class="muted" id="liveMetaText" style="font-size: 0.82rem;">
+          Multi-pair normalized comparison and live stream
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
+        <div class="segmented" id="liveSourceToggle">
+          <button type="button" class="seg-btn active" data-source="auto">Postgres Stream</button>
+          <button type="button" class="seg-btn" data-source="coinbase">Coinbase Spot</button>
+        </div>
+        <div style="display: inline-flex; gap: 8px; align-items: center;">
+          <button type="button" class="btn" id="livePauseBtn">|| Pause</button>
+          <label class="pill-select" style="padding: 5px 8px;">
+            <span>Poll:</span>
+            <select id="livePollSelect">
+              <option value="2000" selected>2s</option>
+              <option value="5000">5s</option>
+              <option value="10000">10s</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div style="height: 330px; position: relative;">
+      <canvas id="liveStreamChart"></canvas>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Recent Streamed Trades</h2>
+      <span class="muted" style="font-size: 0.8rem;">{{ selected_pair }} · {{ effective_currency }}</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Price ({{ effective_currency }})</th>
+            <th>Size</th>
+            <th>Side</th>
+          </tr>
+        </thead>
+        <tbody id="recentTradesBody">
+          {% for t in recent_trades %}
+            <tr>
+              <td class="num muted">{{ t.event_time|time_hms }}</td>
+              <td class="num" style="font-weight: 600;">{{ t.price|fmt_price:currency_symbol }}</td>
+              <td class="num">{{ t.size|floatformat:4 }}</td>
+              <td class="{% if t.side == 'buy' %}pos{% else %}neg{% endif %}">{{ t.side|title }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="muted">No streamed trades yet for {{ selected_pair }}.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{{ live_snapshot|json_script:"live-init-json" }}
+<script>
+  const liveInit = JSON.parse(document.getElementById("live-init-json").textContent || "{}");
+  const pairName = "{{ selected_pair|escapejs }}";
+  const displayCurr = "{{ selected_currency|escapejs }}";
+  let sourceMode = "auto";
+  let livePaused = false;
+  let pollTimer = null;
+  let liveAbort = null;
+
+  function shortTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? String(iso).slice(11, 19) : d.toTimeString().slice(0, 8);
+  }
+
+  function formatMoney(val, sym) {
+    if (val === null || val === undefined) return "—";
+    const num = Number(val);
+    const dec = num > 0 && num < 10 ? 4 : 2;
+    return sym + num.toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  const initLabels = [];
+  const initPrices = [];
+  if (Array.isArray(liveInit.points) && liveInit.points.length) {
+    liveInit.points.forEach(p => {
+      initLabels.push(shortTime(p.event_time));
+      initPrices.push(p.price);
+    });
+  } else if (liveInit.latest && liveInit.latest.price != null) {
+    initLabels.push(shortTime(liveInit.latest.event_time));
+    initPrices.push(liveInit.latest.price);
+  }
+
+  const chart = window.Chart ? new Chart(document.getElementById("liveStreamChart"), {
+    type: "line",
+    data: {
+      labels: initLabels,
+      datasets: [{
+        label: `${pairName} (${liveInit.effective_currency || "{{ effective_currency|escapejs }}"})`,
+        data: initPrices,
+        borderColor: "#b4653e",
+        backgroundColor: "rgba(180, 101, 62, 0.16)",
+        borderWidth: 2,
+        pointRadius: 2,
+        tension: 0.3,
+        fill: true
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: "#686d67", maxTicksLimit: 7 }, grid: { color: "#eceae2" } },
+        y: {
+          position: "right",
+          ticks: {
+            color: "#686d67",
+            callback: v => formatMoney(v, liveInit.currency_symbol || "{{ currency_symbol|escapejs }}")
+          },
+          grid: { color: "#eceae2" }
+        }
+      }
+    }
+  }) : null;
+
+  async function pollLive() {
+    if (livePaused) return;
+    if (liveAbort) liveAbort.abort();
+    liveAbort = new AbortController();
+    const url = `/api/live/?pair=${encodeURIComponent(pairName)}&currency=${encodeURIComponent(displayCurr)}&source=${encodeURIComponent(sourceMode)}`;
+    try {
+      const res = await fetch(url, { signal: liveAbort.signal });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.latest || data.latest.price == null) return;
+
+      const sym = data.currency_symbol || "";
+      const newPrice = Number(data.latest.price);
+      document.getElementById("livePriceValue").textContent = formatMoney(newPrice, sym);
+
+      const srcLabel = data.source === "postgres_stream" ? "Postgres Stream" : (data.source === "coinbase_ticker" ? "Coinbase Spot" : "Postgres Cached");
+      let meta = `${srcLabel} · Updated ${shortTime(data.latest.event_time)} UTC`;
+      if (data.latest.bid != null && data.latest.ask != null) {
+        meta += ` · Bid ${formatMoney(data.latest.bid, sym)} / Ask ${formatMoney(data.latest.ask, sym)}`;
+      }
+      document.getElementById("liveMetaText").textContent = meta;
+
+      if (chart) {
+        if (data.source === "postgres_stream" && Array.isArray(data.points) && data.points.length) {
+          chart.data.labels = data.points.map(p => shortTime(p.event_time));
+          chart.data.datasets[0].data = data.points.map(p => p.price);
+        } else {
+          chart.data.labels.push(shortTime(data.latest.event_time || data.server_time));
+          chart.data.datasets[0].data.push(newPrice);
+          if (chart.data.labels.length > 60) {
+            chart.data.labels.shift();
+            chart.data.datasets[0].data.shift();
+          }
+        }
+        chart.update("none");
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") console.warn(e);
+    }
+  }
+
+  function resetTimer() {
+    if (pollTimer) clearInterval(pollTimer);
+    if (!livePaused) {
+      const ms = Number(document.getElementById("livePollSelect").value || 2000);
+      pollTimer = setInterval(pollLive, ms);
+    }
+  }
+
+  document.querySelectorAll("#liveSourceToggle .seg-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#liveSourceToggle .seg-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      sourceMode = btn.dataset.source;
+      pollLive();
+    });
+  });
+
+  document.getElementById("livePauseBtn").addEventListener("click", function () {
+    livePaused = !livePaused;
+    this.textContent = livePaused ? "▶ Resume" : "|| Pause";
+    document.getElementById("globalLiveBadge").classList.toggle("paused", livePaused);
+    resetTimer();
+    if (!livePaused) pollLive();
+  });
+
+  document.getElementById("livePollSelect").addEventListener("change", resetTimer);
+  resetTimer();
+  pollLive();
+</script>
+{% endblock %}

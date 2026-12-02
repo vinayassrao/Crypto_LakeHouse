@@ -1,0 +1,365 @@
+{% extends "lakehouse/base.html" %}
+{% load lakehouse_extras %}
+
+{% block title %}Analytics &amp; OHLC · Crypto Lakehouse{% endblock %}
+
+{% block content %}
+<div class="grid-2" style="display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; align-items: start;">
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title" id="candleTitle">
+        {% if show_hourly %}{{ selected_pair }} Hourly OHLC ({{ effective_currency }}){% else %}{{ selected_pair }} 350-Day Historical Candles ({{ effective_currency }}){% endif %}
+      </h2>
+      <div style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+        <div class="segmented" id="zoomControls">
+          <button type="button" class="seg-btn {% if zoom == '1W' %}active{% endif %}" data-zoom="1W" data-days="7">1W</button>
+          <button type="button" class="seg-btn {% if zoom == '1M' %}active{% endif %}" data-zoom="1M" data-days="30">1M</button>
+          <button type="button" class="seg-btn {% if zoom == '1Y' %}active{% endif %}" data-zoom="1Y" data-days="365">1Y</button>
+          <button type="button" class="seg-btn {% if zoom == 'ALL' %}active{% endif %}" data-zoom="ALL" data-days="365">ALL</button>
+        </div>
+        <button type="button" class="btn {% if show_hourly %}btn-dark{% endif %}" id="hourlyToggleBtn">
+          {% if show_hourly %}Showing: Hourly OHLC{% else %}Hourly OHLC{% endif %}
+        </button>
+      </div>
+    </div>
+
+    <div style="height: 280px; position: relative;">
+      <canvas id="candleChart"></canvas>
+    </div>
+    <div style="margin-top: 14px; font-size: 0.85rem; font-weight: 600;" id="volumeLabel">
+      {% if show_hourly %}Hourly Trading Volume{% else %}Daily Trading Volume{% endif %}
+    </div>
+    <div style="height: 95px; position: relative;">
+      <canvas id="candleVolChart"></canvas>
+    </div>
+  </section>
+
+  <div style="display: flex; flex-direction: column; gap: 18px;">
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">Multi-Pair Normalized Performance</h2>
+        <div class="segmented" id="perfControls">
+          <button type="button" class="seg-btn {% if perf_days == 7 %}active{% endif %}" data-days="7">7D</button>
+          <button type="button" class="seg-btn {% if perf_days == 30 %}active{% endif %}" data-days="30">30D</button>
+          <button type="button" class="seg-btn {% if perf_days == 90 %}active{% endif %}" data-days="90">90D</button>
+        </div>
+      </div>
+      <div style="height: 175px; position: relative;">
+        <canvas id="perfChart"></canvas>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head" style="margin-bottom: 6px;">
+        <h2 class="card-title">Daily Volume Ingest History</h2>
+        <span class="muted" style="font-size: 0.78rem;">Postgres Ingest vs Official</span>
+      </div>
+      <div style="font-size: 0.8rem; color: var(--muted); margin-bottom: 8px;">
+        Avg Official: <strong style="color: var(--text);">{{ avg_official|fmt_vol }}</strong> ·
+        Avg Stream: <strong style="color: var(--text);">{{ avg_stream|fmt_vol }}</strong>
+      </div>
+      <div style="height: 175px; position: relative;">
+        <canvas id="ingestCompareChart"></canvas>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{{ candles|json_script:"candles-json" }}
+{{ hourly_ohlc|json_script:"hourly-json" }}
+{{ compare_perf|json_script:"perf-json" }}
+{{ reconciliation_series|json_script:"recon-series-json" }}
+<script>
+  const pairId = "{{ selected_pair|escapejs }}";
+  const quoteFilter = "{{ selected_quote|escapejs }}";
+  const displayCurrency = "{{ selected_currency|escapejs }}";
+  const effectiveCurrency = "{{ effective_currency|escapejs }}";
+  let currentZoom = "{{ zoom|escapejs }}";
+  let currentPerfDays = {{ perf_days }};
+  let useHourly = {{ show_hourly|yesno:"true,false" }};
+
+  const rawCandles = JSON.parse(document.getElementById("candles-json").textContent || "[]");
+  const rawHourly = JSON.parse(document.getElementById("hourly-json").textContent || "[]");
+
+  function toSeries(rows, hourlyMode) {
+    if (hourlyMode) {
+      return rows.map(r => ({
+        label: String(r.hour).slice(0, 16).replace("T", " "),
+        open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume
+      }));
+    }
+    return rows.map(r => ({
+      label: r.day,
+      open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume
+    }));
+  }
+
+  let series = useHourly && rawHourly.length
+    ? toSeries(rawHourly, true)
+    : toSeries(rawCandles, false);
+
+  function computeCandleBounds(items) {
+    if (!items.length) return { min: undefined, max: undefined };
+    let lo = Infinity;
+    let hi = -Infinity;
+    items.forEach(s => {
+      if (s.low < lo) lo = s.low;
+      if (s.high > hi) hi = s.high;
+    });
+    const span = Math.max(hi - lo, hi * 0.01 || 1);
+    const pad = span * 0.08;
+    return { min: Math.max(0, lo - pad), max: hi + pad };
+  }
+
+  const wickPlugin = {
+    id: "candlestickWicks",
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea, scales: { y } } = chart;
+      const meta = chart.getDatasetMeta(0);
+      if (!meta || !meta.data || !chartArea) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(
+        chartArea.left,
+        chartArea.top,
+        chartArea.right - chartArea.left,
+        chartArea.bottom - chartArea.top
+      );
+      ctx.clip();
+      meta.data.forEach((bar, i) => {
+        const pt = series[i];
+        if (!pt) return;
+        ctx.strokeStyle = pt.close >= pt.open ? "#7c967a" : "#c46e42";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(bar.x, y.getPixelForValue(pt.high));
+        ctx.lineTo(bar.x, y.getPixelForValue(pt.low));
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+  };
+
+  let candleChart = null;
+  let candleVolChart = null;
+  if (window.Chart) {
+    const initBounds = computeCandleBounds(series);
+    candleChart = new Chart(document.getElementById("candleChart"), {
+      type: "bar",
+      data: {
+        labels: series.map(s => s.label),
+        datasets: [{
+          label: "OHLC",
+          data: series.map(s => [s.open, s.close]),
+          backgroundColor: series.map(s => s.close >= s.open ? "#7c967a" : "#c46e42"),
+          borderRadius: 1,
+          barPercentage: 0.72
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { top: 6, right: 6, bottom: 2 } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const s = series[ctx.dataIndex];
+                return s ? `O: ${s.open.toFixed(2)}  H: ${s.high.toFixed(2)}  L: ${s.low.toFixed(2)}  C: ${s.close.toFixed(2)}` : "";
+              }
+            }
+          }
+        },
+        scales: {
+          x: { ticks: { color: "#686d67", maxTicksLimit: 7 }, grid: { color: "#eceae2" } },
+          y: {
+            beginAtZero: false,
+            min: initBounds.min,
+            max: initBounds.max,
+            position: "right",
+            ticks: { color: "#686d67" },
+            grid: { color: "#eceae2" }
+          }
+        }
+      },
+      plugins: [wickPlugin]
+    });
+
+    candleVolChart = new Chart(document.getElementById("candleVolChart"), {
+      type: "bar",
+      data: {
+        labels: series.map(s => s.label),
+        datasets: [{
+          label: "Volume",
+          data: series.map(s => s.volume),
+          backgroundColor: series.map(s => s.close >= s.open ? "rgba(124, 150, 122, 0.55)" : "rgba(196, 110, 66, 0.55)")
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: "#686d67", maxTicksLimit: 6 }, grid: { display: false } },
+          y: { position: "right", ticks: { color: "#686d67", maxTicksLimit: 3 }, grid: { color: "#eceae2" } }
+        }
+      }
+    });
+  }
+
+  function syncUrlParams() {
+    const params = new URLSearchParams(window.location.search);
+    params.set("pair", pairId);
+    params.set("quote", quoteFilter);
+    params.set("currency", displayCurrency);
+    params.set("zoom", currentZoom);
+    params.set("perf_days", String(currentPerfDays));
+    params.set("hourly", useHourly ? "1" : "0");
+    window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+  }
+
+  function applyCandleSeries(nextSeries) {
+    series = nextSeries;
+    if (!candleChart || !candleVolChart) return;
+    const bounds = computeCandleBounds(series);
+    candleChart.options.scales.y.min = bounds.min;
+    candleChart.options.scales.y.max = bounds.max;
+    candleChart.data.labels = series.map(s => s.label);
+    candleChart.data.datasets[0].data = series.map(s => [s.open, s.close]);
+    candleChart.data.datasets[0].backgroundColor = series.map(s => s.close >= s.open ? "#7c967a" : "#c46e42");
+    candleChart.update();
+
+    candleVolChart.data.labels = series.map(s => s.label);
+    candleVolChart.data.datasets[0].data = series.map(s => s.volume);
+    candleVolChart.data.datasets[0].backgroundColor = series.map(
+      s => s.close >= s.open ? "rgba(124, 150, 122, 0.55)" : "rgba(196, 110, 66, 0.55)"
+    );
+    candleVolChart.update();
+  }
+
+  async function refreshCandlesCard(days) {
+    const endpoint = useHourly
+      ? `/api/ohlc/?pair=${encodeURIComponent(pairId)}&currency=${encodeURIComponent(displayCurrency)}`
+      : `/api/candles/?pair=${encodeURIComponent(pairId)}&days=${encodeURIComponent(days)}&currency=${encodeURIComponent(displayCurrency)}`;
+    const res = await fetch(endpoint);
+    if (!res.ok) return;
+    const payload = await res.json();
+    const rows = useHourly ? (payload.ohlc || []) : (payload.candles || []);
+    applyCandleSeries(toSeries(rows, useHourly));
+    document.getElementById("candleTitle").textContent = useHourly
+      ? `${pairId} Hourly OHLC (${effectiveCurrency})`
+      : `${pairId} 350-Day Historical Candles (${effectiveCurrency})`;
+    document.getElementById("volumeLabel").textContent = useHourly
+      ? "Hourly Trading Volume"
+      : "Daily Trading Volume";
+    syncUrlParams();
+  }
+
+  document.querySelectorAll("#zoomControls .seg-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#zoomControls .seg-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentZoom = btn.dataset.zoom;
+      useHourly = false;
+      const hBtn = document.getElementById("hourlyToggleBtn");
+      hBtn.classList.remove("btn-dark");
+      hBtn.textContent = "Hourly OHLC";
+      refreshCandlesCard(Number(btn.dataset.days || 30));
+    });
+  });
+
+  document.getElementById("hourlyToggleBtn").addEventListener("click", function () {
+    useHourly = !useHourly;
+    this.classList.toggle("btn-dark", useHourly);
+    this.textContent = useHourly ? "Showing: Hourly OHLC" : "Hourly OHLC";
+    const activeZoom = document.querySelector("#zoomControls .seg-btn.active");
+    const days = activeZoom ? Number(activeZoom.dataset.days || 30) : 30;
+    refreshCandlesCard(days);
+  });
+
+  const perfData = JSON.parse(document.getElementById("perf-json").textContent || "{}");
+  const perfColors = ["#c46e42", "#262b29", "#7c967a", "#858279"];
+  let perfChart = null;
+  function buildPerfDatasets(dataObj) {
+    const keys = Object.keys(dataObj).filter(k => (dataObj[k] || []).length > 0);
+    const labels = keys.length ? dataObj[keys[0]].map(r => r.day) : [];
+    const datasets = keys.map((k, idx) => ({
+      label: k,
+      data: dataObj[k].map(r => r.pct_change),
+      borderColor: perfColors[idx % perfColors.length],
+      borderWidth: 1.8,
+      pointRadius: 0,
+      tension: 0.3
+    }));
+    return { labels, datasets };
+  }
+
+  if (window.Chart) {
+    const initPerf = buildPerfDatasets(perfData);
+    perfChart = new Chart(document.getElementById("perfChart"), {
+      type: "line",
+      data: initPerf,
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#1c211e", boxWidth: 10 } } },
+        scales: {
+          x: { ticks: { color: "#686d67", maxTicksLimit: 5 }, grid: { display: false } },
+          y: { ticks: { color: "#686d67", callback: v => `${v > 0 ? "+" : ""}${v}%` }, grid: { color: "#eceae2" } }
+        }
+      }
+    });
+  }
+
+  document.querySelectorAll("#perfControls .seg-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      document.querySelectorAll("#perfControls .seg-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentPerfDays = Number(btn.dataset.days || 30);
+      const url = `/api/performance/?pair=${encodeURIComponent(pairId)}&quote=${encodeURIComponent(quoteFilter)}&currency=${encodeURIComponent(displayCurrency)}&days=${currentPerfDays}`;
+      const res = await fetch(url);
+      if (!res.ok || !perfChart) return;
+      const payload = await res.json();
+      const updated = buildPerfDatasets(payload.performance || {});
+      perfChart.data.labels = updated.labels;
+      perfChart.data.datasets = updated.datasets;
+      perfChart.update();
+      syncUrlParams();
+    });
+  });
+
+  const reconRows = JSON.parse(document.getElementById("recon-series-json").textContent || "[]");
+  if (window.Chart && reconRows.length) {
+    new Chart(document.getElementById("ingestCompareChart"), {
+      type: "bar",
+      data: {
+        labels: reconRows.map(r => r.day.slice(5)),
+        datasets: [
+          {
+            label: "Postgres Stream",
+            data: reconRows.map(r => r.my_volume || 0),
+            backgroundColor: "#262b29"
+          },
+          {
+            label: "Official Candle",
+            data: reconRows.map(r => r.official_volume || 0),
+            backgroundColor: "#c46e42"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#1c211e", boxWidth: 10 } } },
+        scales: {
+          x: { ticks: { color: "#686d67", maxTicksLimit: 6 }, grid: { display: false } },
+          y: { ticks: { color: "#686d67", maxTicksLimit: 4 }, grid: { color: "#eceae2" } }
+        }
+      }
+    });
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,11 @@
+flowchart TB
+    subgraph OUR["Our Approach (Boxes 4, 9, 11, 13)"]
+        O1["Single Docker Host Compose<br/>Kafka 1-broker + Postgres 16/18 + Airflow"]
+        O2["Zero cloud cost, runs identically locally"]
+        O1 --> O2
+    end
+    subgraph ALT["Cloud OLAP Scale Alternative"]
+        A1["Managed MSK / Confluent Kafka<br/>+ WS_MODE=per_pair shards"]
+        A2["Snowflake / BigQuery + RDS + Grafana"]
+        A1 --> A2
+    end

@@ -1,0 +1,7 @@
+flowchart TB
+    BASE["base.html (Box 14 Shell)<br/>Navbar + GET Filter Form<br/>(pair, quote, currency) + LIVE badge"]
+    BASE --> OV["overview.html (/)<br/>Live Ticker (3s fetch)<br/>ovHeroChart + Sparklines + QA Snapshot"]
+    BASE --> LV["live.html (/live/)<br/>liveStreamChart (2s/5s/10s AbortController)<br/>Source Toggle + Recent Trades"]
+    BASE --> AN["analytics.html (/analytics/)<br/>candleChart + wickPlugin (1W/1M/1Y/ALL/Hourly)<br/>perfChart (7D/30D/90D) + ingestCompareChart"]
+    BASE --> PL["pipeline.html (/pipeline/)<br/>4 KPI Cards + Reconciliation Table<br/>API Links + /metrics/ PROM + Admin"]
+    URL["Browser URL Query State<br/>params: pair, quote, currency, zoom, perf_days"] -.->|Read & replaceState| BASE

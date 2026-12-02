@@ -1,0 +1,5 @@
+flowchart TD
+    Q["Query: WHERE product_id = 'BTC-USD' ORDER BY event_time DESC LIMIT 50"]
+    Q --> NoIdx["Without Index: Sequential Scan over all N rows + Sort"]
+    Q --> WithIdx["With B-Tree Index (product_id, event_time DESC): Jump to 'BTC-USD' newest tail"]
+    WithIdx --> Fast["Read top 50 rows directly (fast even as table grows)"]

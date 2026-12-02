@@ -1,0 +1,11 @@
+flowchart LR
+    subgraph HTTP["HTTP / REST (Pull on demand)"]
+        direction LR
+        C1["Client (Airflow / Browser JS)"] -->|1. GET /candles or /api/live/| S1["Server (Coinbase / Django)"]
+        S1 -->|2. JSON Response + Close| C1
+    end
+    subgraph WS["WebSocket (Persistent Push Pipe)"]
+        direction LR
+        C2["producer.py"] -->|1. Single Handshake + Subscribe| S2["Coinbase WS Feed"]
+        S2 -.->|"2. Push match frames continuously"| C2
+    end

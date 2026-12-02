@@ -1,0 +1,7 @@
+flowchart LR
+    E1["1. Coinbase WS &<br/>2. REST /candles"] -->|Arrows A-D & E-F| BR["9. Bronze (public.*)<br/>raw_trades, raw_candles<br/>Append-only + indexes"]
+    BR -->|Arrow K: ROW_NUMBER dedup| SV["10. Silver (analytics.* views)<br/>stg_trades, stg_candles<br/>Freshness thresholds"]
+    SV -->|Arrow L: ref transforms| GD["11. Gold (analytics.* tables)<br/>dim_pair, fact_trades,<br/>agg_hourly_ohlc, agg_daily_volume,<br/>reconciliation (+ indexes)"]
+    GD -->|Arrow M| GATES["12. 13 Schema Tests"]
+    BR -->|Arrow N: live points| OUT["13. Django -> 14. UI &<br/>15. Prometheus /metrics/"]
+    GD -->|Arrow O: marts & Admin| OUT

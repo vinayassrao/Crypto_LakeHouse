@@ -1,0 +1,24 @@
+sequenceDiagram
+    autonumber
+    participant CB as 1. Coinbase WS / 2. Spot REST
+    participant PR as 3. producer.py
+    participant KF as 4. Kafka (trades.raw)
+    participant CN as 5. consumer.py
+    participant PG as 9. Bronze raw_trades
+    participant DJ as 13. Django /api/live/
+    participant UI as 14. Browser UI (live.html)
+
+    CB->>PR: Arrow A: match JSON frame
+    PR->>PR: SequenceTracker.observe()
+    PR->>KF: Arrow B: send JSON (acks=all)
+    CN->>KF: Arrow C: poll group trade-loader
+    CN->>PG: Arrow D: INSERT raw_trades + commit
+    UI->>DJ: Arrow Q: GET /api/live/?pair=BTC-USD&source=auto
+    DJ->>PG: Arrow N: SELECT last 60 raw_trades
+    alt Latest row age <= 120s
+        DJ-->>UI: Arrow Q: source = postgres_stream
+    else Stream stale or source=coinbase
+        DJ->>CB: Arrow P: GET /products/BTC-USD/ticker
+        CB-->>DJ: Spot price + bid/ask
+        DJ-->>UI: Arrow Q: source = coinbase_ticker
+    end

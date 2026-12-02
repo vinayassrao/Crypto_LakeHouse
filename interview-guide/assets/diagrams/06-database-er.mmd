@@ -1,0 +1,71 @@
+erDiagram
+    RAW_TRADES {
+        bigint trade_id
+        bigint sequence
+        text product_id
+        text side
+        double size
+        double price
+        timestamptz event_time
+        timestamptz ingested_at
+    }
+    RAW_CANDLES {
+        text product_id
+        timestamptz candle_time
+        double low
+        double high
+        double open
+        double close
+        double volume
+        timestamptz ingested_at
+    }
+    DIM_PAIR {
+        text product_id PK
+        text base_currency
+        text quote_currency
+    }
+    FACT_TRADES {
+        bigint trade_id PK
+        text product_id
+        text base_currency
+        text quote_currency
+        text side
+        double size
+        double price
+        double notional_value
+        timestamptz event_time
+        date trade_date
+    }
+    AGG_HOURLY_OHLC {
+        text product_id
+        timestamptz hour
+        double open
+        double high
+        double low
+        double close
+        double volume
+        bigint trade_count
+    }
+    AGG_DAILY_VOLUME {
+        text product_id
+        text quote_currency
+        date trade_date
+        double total_volume
+        double total_notional_value
+        bigint trade_count
+    }
+    RECONCILIATION {
+        text product_id
+        date day
+        double my_volume
+        double official_volume
+        double volume_gap
+        text status
+    }
+
+    RAW_TRADES ||--o{ FACT_TRADES : "stg_trades dedup"
+    RAW_TRADES ||--o{ AGG_HOURLY_OHLC : "date_trunc hour"
+    RAW_TRADES ||--o{ AGG_DAILY_VOLUME : "sum by trade_date"
+    DIM_PAIR ||--o{ FACT_TRADES : "pairs catalog"
+    RAW_TRADES ||--o{ RECONCILIATION : "my_volume"
+    RAW_CANDLES ||--o{ RECONCILIATION : "official_volume"

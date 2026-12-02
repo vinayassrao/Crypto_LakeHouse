@@ -1,0 +1,11 @@
+flowchart TB
+    subgraph OUR["Our Approach (Boxes 10, 11, 13)"]
+        O1["dbt owns SQL DDL<br/>fact_trades + post_hook indexes"]
+        O2["Django managed=False Models<br/>+ Parameterized SQL in repository.py"]
+        O1 --> O2
+    end
+    subgraph ALT["Alternative: Pure Django ORM"]
+        A1["Django migrations own tables"]
+        A2["ORM .annotate() / .values() SQL"]
+        A1 --> A2
+    end

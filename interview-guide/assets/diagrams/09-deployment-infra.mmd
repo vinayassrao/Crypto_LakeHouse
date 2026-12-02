@@ -1,0 +1,23 @@
+flowchart TB
+    subgraph HOST["Host OS (.env + Host Services)"]
+        direction LR
+        HP1["3. producer.py (.venv)<br/>WS_MODE, CRYPTO_PAIRS"]
+        HP2["5. consumer.py (.venv)<br/>CONSUMER_BATCH_SIZE"]
+        HPG["9. Host PostgreSQL 18<br/>:5432 (warehouse db)"]
+    end
+
+    subgraph DOCKER["Docker Compose Network"]
+        DKF["4. kafka container<br/>apache/kafka:3.8.0 :9092"]
+        DADB["7. airflow-db container<br/>postgres:16"]
+        DAIR["6 & 8. airflow container<br/>custom :2.9.0 + dbt :8080<br/>mounts ./airflow/dags & ./dbt"]
+        DWEB["13. dashboard container<br/>profile: web (:8000)<br/>Gunicorn + WhiteNoise"]
+        DPG["Optional warehouse container<br/>profile: docker-postgres (:5432)"]
+    end
+
+    HP1 -->|localhost:9092| DKF
+    DKF -->|localhost:9092| HP2
+    HP2 -->|localhost:5432| HPG
+    DAIR --> DADB
+    DAIR -->|host.docker.internal:5432| HPG
+    DWEB -->|host.docker.internal:5432| HPG
+    DPG -.->|replaces Host PG if no local 5432| DWEB

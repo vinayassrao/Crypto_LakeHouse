@@ -1,0 +1,18 @@
+flowchart TB
+    subgraph STREAM["STREAMING PATH (README commit 30d5c3e)"]
+        direction LR
+        WS["Coinbase WebSocket"] -->|trades| PROD["ingestion/producer.py"]
+        PROD --> KAF["Kafka (trades.raw)"]
+        KAF --> CONS["ingestion/consumer.py"]
+    end
+
+    subgraph BATCH["BATCH PATH (README commit 30d5c3e)"]
+        direction LR
+        AIR["Airflow DAG"] -->|daily| CREST["Coinbase REST candles"]
+    end
+
+    CONS --> PG["PostgreSQL<br/>(warehouse db: public.raw_*)"]
+    AIR --> PG
+    PG --> DBT["dbt (analytics schema)<br/>staging views to marts tables"]
+    DBT --> GATES["dbt tests (gates)"]
+    GATES --> DJ["Django + PostgreSQL (dashboard/)<br/>Web UI + JSON API + Read-Only Admin"]

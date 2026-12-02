@@ -1,0 +1,11 @@
+flowchart TB
+    subgraph OUR["Our Approach (Boxes 3, 4, 5, 10)"]
+        O1["producer.py (acks=all, retries=5)<br/>-> Kafka -> consumer.py batch INSERT"]
+        O2["Silver stg_trades View<br/>ROW_NUMBER() OVER (PARTITION BY trade_id)"]
+        O1 --> O2
+    end
+    subgraph ALT["Alternative: Streaming Stateful Exactly-Once"]
+        A1["Flink / Kafka Streams<br/>+ 2-Phase Commit DB Upserts"]
+        A2["Deduplicated before Bronze landing"]
+        A1 --> A2
+    end

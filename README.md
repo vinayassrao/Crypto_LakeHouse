@@ -6,23 +6,9 @@ A hybrid streaming + batch data engineering pipeline built on free, local toolin
 
 ## Architecture
 
-```text
-STREAMING PATH
-Coinbase WebSocket ──trades──▶ ingestion/producer.py ──▶ Kafka (trades.raw)
-                                                               │
-                                                     ingestion/consumer.py
-                                                               ▼
-BATCH PATH                                       PostgreSQL (warehouse db: public.raw_*)
-Coinbase REST candles ◀─daily─ Airflow DAG ────────────────────┘
-                                                               │
-                                                   dbt (analytics schema)
-                                                   staging (views) ─▶ marts (tables)
-                                                               │
-                                                        dbt tests (gates)
-                                                               │
-                                               Django + PostgreSQL (dashboard/)
-                                               Web UI + JSON API + Read-Only Admin
-```
+![Crypto Market Data Lakehouse Architecture](interview-guide/assets/diagrams/02-architecture-components.png)
+
+> **Diagram Numbering Key:** Boxes `1`–`15` and Arrows `A`–`T` correspond 1-to-1 with the visual architecture and code walkthrough in [`interview-guide/11-architecture-diagram-explained.md`](interview-guide/11-architecture-diagram-explained.md).
 
 ## Tech Stack
 

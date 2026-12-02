@@ -1,0 +1,8 @@
+flowchart LR
+    ROOT["Repo Root<br/>docker-compose.yml, pyproject.toml,<br/>requirements.txt, .env.example"]
+    ROOT --> ING["ingestion/ (Boxes 3, 5)<br/>settings.py, db.py, producer.py,<br/>consumer.py, tests.py"]
+    ROOT --> AIR["airflow/ (Boxes 6, 8, 15)<br/>Dockerfile + dags/: daily_candles,<br/>dbt_run_dag, alerting.py"]
+    ROOT --> DBT["dbt/ (Boxes 10, 11, 12)<br/>dbt_project.yml, profiles.yml,<br/>staging/*, marts/*, schema.yml"]
+    ROOT --> DASH["dashboard/ (Box 13, 14)<br/>Dockerfile, manage.py, config/*,<br/>lakehouse/*, templates/*"]
+    ROOT --> CI[".github/workflows/<br/>ci.yml"]
+    ROOT --> DOCS["docs/ + interview-guide/<br/>USER_GUIDE.md, stages, assets"]

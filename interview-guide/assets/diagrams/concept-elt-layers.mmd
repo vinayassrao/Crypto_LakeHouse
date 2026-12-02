@@ -1,0 +1,5 @@
+flowchart LR
+    B["Bronze (public.* Tables): raw_trades, raw_candles (append-only raw rows)"]
+    S["Silver (analytics.* Views): stg_trades, stg_candles (ROW_NUMBER dedup + filters)"]
+    G["Gold (analytics.* Tables): dim_pair, fact_trades, agg_hourly_ohlc, agg_daily_volume, reconciliation"]
+    B -->|dbt view| S -->|dbt table + post_hook index| G

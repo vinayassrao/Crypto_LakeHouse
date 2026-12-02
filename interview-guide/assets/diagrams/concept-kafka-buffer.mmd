@@ -1,0 +1,5 @@
+flowchart LR
+    WS["Coinbase<br/>WebSocket"] -->|match JSON| P["producer.py<br/>acks=all, retries=5"]
+    P -->|append| K["Kafka Topic<br/>trades.raw"]
+    K -->|group: trade-loader| C["consumer.py<br/>BATCH_COMMIT_SIZE"]
+    C -->|INSERT| PG["Postgres<br/>public.raw_trades"]

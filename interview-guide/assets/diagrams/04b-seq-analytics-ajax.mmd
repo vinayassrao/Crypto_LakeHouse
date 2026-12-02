@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    participant UI as 14. Browser UI + Chart.js (analytics.html)
+    participant DJ as 13. Django views -> services -> repository
+    participant FX as 2. Coinbase REST APIs (FX cache)
+    participant WH as 10. Silver stg_candles / 9. Bronze raw_candles
+
+    UI->>UI: Click 1W zoom button<br/>zoomControls handler
+    UI->>DJ: Arrow Q: GET /api/candles/?pair=BTC-USD&days=7&currency=INR
+    DJ->>DJ: urls.py -> views.candles_api<br/>_selected_pair & _parse_int_param
+    alt FX cache expired (> 300s)
+        DJ->>FX: Arrow P: GET /v2/exchange-rates?currency=USD
+        FX-->>DJ: JSON USD FX rates (cached under _FX_LOCK)
+    end
+    DJ->>WH: SQL SELECT day, open, high, low, close, volume ORDER BY day DESC LIMIT 7
+    WH-->>DJ: Arrow K/O: 7 deduplicated candle rows
+    DJ->>DJ: rows.reverse(), convert USD to INR,<br/>serialize JsonResponse
+    DJ-->>UI: Arrow Q: 200 OK JsonResponse (pair, days=7, candles[])
+    UI->>UI: computeCandleBounds(0.08) +<br/>applyCandleSeries() + candleChart.update()
+    UI->>UI: wickPlugin clips H/L wicks<br/>syncUrlParams() updates URL

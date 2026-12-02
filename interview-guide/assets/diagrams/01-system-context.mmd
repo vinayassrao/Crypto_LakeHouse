@@ -1,0 +1,8 @@
+flowchart LR
+    DEV["Developer / Operator<br/>CLI & Docker Compose"] -->|Runs ingestion & dbt| SYS["Crypto Market Data Lakehouse<br/>Boxes 3 to 13"]
+    USER["Analyst / Interviewer<br/>14. Browser UI + Chart.js"] <-->|Arrow Q: HTTP :8000 / :8080| SYS
+    GH["GitHub Actions CI<br/>lint-and-test"] -->|Push / PR checks| SYS
+    CBWS["1. Coinbase WebSocket<br/>wss://ws-feed.exchange.coinbase.com"] -->|Arrow A: match frames| SYS
+    CBREST["2. Coinbase REST APIs<br/>candles, spot ticker, FX rates"] -->|Arrows E & P: HTTPS JSON| SYS
+    SYS -->|Arrows R & S: fail webhook POST| WH["15. Alert Receiver<br/>ALERT_WEBHOOK_URL"]
+    PROM["15. Prometheus Scraper"] -->|Arrow T: GET /metrics/| SYS

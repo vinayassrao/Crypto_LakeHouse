@@ -1,0 +1,12 @@
+stateDiagram-v2
+    state "Reconciliation Day Status (Box 11)" as RECON {
+        [*] --> NO_STREAM_DATA: official_volume only (my_volume is NULL)
+        NO_STREAM_DATA --> DIVERGENT: Live trades arrive + dbt run (gap > 50%)
+        DIVERGENT --> OK: Full-day continuous stream (gap <= 50%)
+    }
+    state "Live Tick Source Mode (Box 13)" as LIVE {
+        [*] --> postgres_stream: raw_trades age <= 120s
+        postgres_stream --> coinbase_ticker: stream stale (> 120s) or source=coinbase
+        coinbase_ticker --> postgres_cached: Coinbase REST unreachable + old DB rows exist
+        coinbase_ticker --> unavailable: Coinbase unreachable + 0 DB rows
+    }

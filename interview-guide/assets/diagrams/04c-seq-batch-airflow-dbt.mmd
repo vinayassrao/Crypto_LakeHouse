@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant CB as 2. Coinbase REST Candles
+    participant C1 as 6. Airflow: daily_candles
+    participant ADB as 7. airflow-db
+    participant C2 as 8. Airflow: dbt_transform
+    participant PG as 9. Bronze / 10. Silver / 11. Gold
+    participant QA as 12. dbt Quality Gates
+    participant WH as 15. ALERT_WEBHOOK_URL
+
+    C1->>CB: Arrow E: GET /candles?granularity=86400
+    CB-->>C1: JSON [ts, low, high, open, close, vol]
+    C1->>PG: Arrow F: execute_values INSERT raw_candles
+    C1->>ADB: Arrow H: mark fetch_and_load success
+    C1->>C2: Arrow G: TriggerDagRunOperator (dbt_transform)
+    C2->>PG: Arrow J/K/L: dbt run --profiles-dir .
+    C2->>QA: Arrow J/M: dbt test --profiles-dir .
+    C2->>ADB: Arrow I: save task state & logs
+    opt On any task failure
+        C1-->>WH: Arrow R: POST notify_failure JSON
+        C2-->>WH: Arrow S: POST notify_failure JSON
+    end

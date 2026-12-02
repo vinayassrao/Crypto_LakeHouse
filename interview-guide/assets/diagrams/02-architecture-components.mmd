@@ -1,0 +1,52 @@
+flowchart TB
+    subgraph EXT["External Market Sources"]
+        direction LR
+        B1["1. Coinbase WebSocket<br/>wss://ws-feed.exchange.coinbase.com"]
+        B2["2. Coinbase REST APIs<br/>candles, ticker, USD FX rates"]
+    end
+
+    subgraph STREAM["Streaming Path (Host Python + Docker Kafka)"]
+        B3["3. ingestion/producer.py<br/>WS_MODE, SequenceTracker, SIGTERM"]
+        B4["4. Kafka (trades.raw)<br/>apache/kafka:3.8.0 KRaft :9092"]
+        B5["5. ingestion/consumer.py<br/>group trade-loader, BATCH_COMMIT_SIZE"]
+        B3 -->|B: JSON acks=all| B4
+        B4 -->|C: consumer poll| B5
+    end
+
+    subgraph ORCH["Batch Orchestration (Docker Airflow 2.9)"]
+        B6["6. Airflow: daily_candles<br/>execute_values backfill :8080"]
+        B8["8. Airflow: dbt_transform<br/>dbt run then dbt test"]
+        B7["7. airflow-db<br/>postgres:16 metadata"]
+        B6 -->|G: TriggerDagRun| B8
+        B6 -->|H: DAG state| B7
+        B8 -->|I: DAG state| B7
+    end
+
+    subgraph WH["Warehouse & ELT (PostgreSQL + dbt)"]
+        B9["9. Postgres Bronze: public.raw_*<br/>raw_trades, raw_candles + indexes"]
+        B10["10. dbt Silver: stg_* Views<br/>ROW_NUMBER dedup + freshness"]
+        B11["11. dbt Gold: analytics.* Tables<br/>dim_pair, fact_trades, agg_*, reconciliation"]
+        B12["12. dbt Quality Gates<br/>13 schema tests + freshness"]
+        B9 -->|K: source views| B10
+        B10 -->|L: ref marts + post_hook| B11
+        B11 -->|M: schema tests| B12
+    end
+
+    subgraph SERVE["Serving & Observability"]
+        B13["13. Django + Gunicorn + WhiteNoise<br/>views -> services -> repo / currency :8000"]
+        B14["14. Browser UI + Chart.js<br/>4 Tabs, AJAX polling & /admin/"]
+        B15["15. Observability<br/>ALERT_WEBHOOK_URL & Prometheus"]
+        B13 <-->|Q: HTML & JSON /api/*| B14
+        B15 -->|T: GET /metrics/| B13
+    end
+
+    B1 -->|A: match JSON| B3
+    B2 -->|E: GET candles| B6
+    B2 -->|P: spot ticker & FX| B13
+    B5 -->|D: INSERT raw_trades| B9
+    B6 -->|F: INSERT raw_candles| B9
+    B8 -->|J: dbt run & test| B10
+    B9 -->|N: live raw_trades| B13
+    B11 -->|O: analytics.* SQL & ORM| B13
+    B6 -->|R: fail webhook POST| B15
+    B8 -->|S: fail webhook POST| B15

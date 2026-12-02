@@ -1,0 +1,7 @@
+flowchart LR
+    PUSH["Push / PR to main<br/>.github/workflows/ci.yml"] --> PY["setup-python 3.12<br/>pip install -r requirements.txt"]
+    PY --> RUFF["Lint: ruff check<br/>uses pyproject.toml"]
+    RUFF --> ING["Ingestion Tests<br/>unittest (6 mock tests)"]
+    ING --> DJ["Django Tests (SQLite override)<br/>manage.py test lakehouse (10 tests)"]
+    DJ --> BUILD["Docker Image Builds<br/>airflow/Dockerfile & dashboard/Dockerfile"]
+    BUILD --> DBT["Runtime Gate (Box 12)<br/>dbt test --profiles-dir . (13 assertions)"]

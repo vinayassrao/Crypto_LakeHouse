@@ -136,12 +136,21 @@ For a detailed walkthrough of every tab, chart, filter, and badge, see the [User
 
 - **Why ELT, not ETL?** Raw trades and raw candles land append-only in `public.raw_*` without pre-cleaning. Deduplication and filtering happen in dbt (`stg_trades`, `stg_candles`), so transformation bugs can be fixed by re-running dbt without re-fetching source data.
 - **Why PostgreSQL, not DuckDB?** PostgreSQL is client-server, allowing the Kafka consumer, Airflow DAG, dbt, and Django to read and write concurrently without single-writer file locks. At massive analytical scale, a columnar warehouse (Snowflake/BigQuery) would win; swapping `dbt-postgres` for `dbt-snowflake` is straightforward.
-- **Why Kafka on a single machine?** Demonstrates the durable event-log streaming pattern cleanly; in production this would be managed Kafka (MSK / Confluent Cloud) with `confluent-kafka` and batched DB commits.
+- **Why Kafka on a single machine?** Demonstrates the durable event-log streaming pattern cleanly; `ingestion/consumer.py` already supports configurable `CONSUMER_BATCH_SIZE` commits, while production would use managed Kafka (MSK / Confluent Cloud) with `confluent-kafka`.
 - **Why Django + PostgreSQL?** Replaces a lightweight prototyping UI with a structured web framework, parameterized PostgreSQL queries, JSON API endpoints, unmanaged mart models, and testable views.
 
-## What I'd Do Next
+## Production Readiness Roadmap
 
-- Swap local PostgreSQL for managed RDS / Cloud SQL (connection env vars only).
-- Migrate warehouse analytics to Snowflake or BigQuery via dbt adapter swap.
-- Build a custom Airflow image containing `dbt-postgres` to schedule dbt runs directly after `daily_candles`.
-- Add indexes on `(product_id, event_time)` in `raw_trades` and `fact_trades` for larger datasets, plus Prometheus/Grafana observability.
+This project runs locally for portfolio and learning use. To promote it to a **production stage**, the following changes are required:
+
+### Already Implemented Locally
+- Composite Postgres indexes on `raw_trades (product_id, event_time DESC)` and `raw_candles (product_id, candle_time DESC)` (`ingestion/consumer.py`, `airflow/dags/daily_candles_dag.py`).
+- Batched PostgreSQL inserts (`execute_values` in the Airflow DAG) and configurable `CONSUMER_BATCH_SIZE` commits in `ingestion/consumer.py`.
+- GitHub Actions CI (`ruff` lint + ingestion & Django unit tests).
+
+### Required Before Going to Production
+- **Warehouse & Scaling:** Swap local PostgreSQL for managed RDS / Cloud SQL (env vars only), add a dbt `post-hook` index on `analytics.fact_trades (product_id, event_time DESC)`, and migrate analytics to Snowflake or BigQuery (via `dbt-snowflake` / `dbt-bigquery`) if query volume grows to OLAP scale.
+- **Streaming Reliability:** Replace single-node Kafka + `kafka-python` with a multi-broker managed cluster (AWS MSK / Confluent Cloud, replication factor ≥ 3) using `confluent-kafka`, and open one WebSocket connection per `product_id` as Coinbase recommends for high-throughput feeds.
+- **Automated Orchestration:** Build a custom Airflow Docker image with `dbt-postgres` installed (or use Astronomer Cosmos) so `daily_candles` automatically triggers `dbt run` and `dbt test` without manual execution.
+- **Django App Hardening:** Disable `DJANGO_DEBUG=false`, set a strong `DJANGO_SECRET_KEY`, lock down `DJANGO_ALLOWED_HOSTS`, serve via Gunicorn/Uvicorn behind Nginx/TLS instead of `manage.py runserver`, and serve static assets (`logo.jpg`, admin CSS) via `collectstatic` + WhiteNoise or a CDN.
+- **Observability & Alerting:** Add Prometheus + Grafana metrics (Kafka consumer lag, WebSocket reconnects, sequence gaps), `dbt source freshness` checks, and automated alerts (Slack/PagerDuty) when `dbt test` or Airflow tasks fail.

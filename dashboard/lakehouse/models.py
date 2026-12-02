@@ -9,12 +9,15 @@ class DimPair(models.Model):
     quote_currency = models.TextField()
 
     class Meta:
+        """Django model metadata mapping to analytics.dim_pair."""
+
         managed = False
         db_table = '"analytics"."dim_pair"'
         verbose_name = "Trading Pair"
         verbose_name_plural = "Trading Pairs"
 
     def __str__(self) -> str:
+        """Return the product symbol identifier."""
         return self.product_id
 
 
@@ -34,6 +37,8 @@ class FactTrade(models.Model):
     trade_date = models.DateField()
 
     class Meta:
+        """Django model metadata mapping to analytics.fact_trades."""
+
         managed = False
         db_table = '"analytics"."fact_trades"'
         verbose_name = "Fact Trade"
@@ -41,4 +46,5 @@ class FactTrade(models.Model):
         ordering = ("-event_time",)
 
     def __str__(self) -> str:
+        """Return a readable summary of the trade."""
         return f"{self.product_id} #{self.trade_id} @ {self.price}"

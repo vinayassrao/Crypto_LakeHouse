@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import psycopg2
 import requests
 from airflow.operators.python import PythonOperator
+from psycopg2.extras import execute_values
 
 from airflow import DAG
 
@@ -29,7 +30,15 @@ CREATE_RAW_CANDLES_SQL = """
         close       DOUBLE PRECISION,
         volume      DOUBLE PRECISION,
         ingested_at TIMESTAMPTZ DEFAULT now()
-    )
+    );
+    CREATE INDEX IF NOT EXISTS idx_raw_candles_product_time
+        ON raw_candles (product_id, candle_time DESC);
+"""
+
+INSERT_CANDLES_TEMPLATE = """
+    INSERT INTO raw_candles (
+        product_id, candle_time, low, high, open, close, volume
+    ) VALUES %s
 """
 
 
@@ -44,31 +53,37 @@ def get_conn():
     )
 
 
+def fetch_pair_candles(session: requests.Session, pair: str) -> list[tuple]:
+    """Fetch daily Coinbase candles for a pair in [product_id, ts, low, high, open, close, vol]."""
+    url = f"https://api.exchange.coinbase.com/products/{pair}/candles?granularity=86400"
+    response = session.get(url, timeout=30)
+    response.raise_for_status()
+    rows = response.json()
+    return [
+        (pair, ts, low, high, open_, close, volume)
+        for ts, low, high, open_, close, volume in rows
+    ]
+
+
 def fetch_and_load(**context):
+    """Ensure raw_candles exists and batch-insert daily candles for all configured pairs."""
     conn = get_conn()
     try:
-        with conn.cursor() as cur:
+        with conn.cursor() as cur, requests.Session() as session:
             cur.execute(CREATE_RAW_CANDLES_SQL)
             conn.commit()
 
             for pair in PAIRS:
-                url = (
-                    f"https://api.exchange.coinbase.com/products/"
-                    f"{pair}/candles?granularity=86400"
-                )
-                response = requests.get(url, timeout=30)
-                response.raise_for_status()
-                rows = response.json()
-
-                for ts, low, high, open_, close, volume in rows:
-                    cur.execute(
-                        "INSERT INTO raw_candles "
-                        "(product_id, candle_time, low, high, open, close, volume) "
-                        "VALUES (%s, to_timestamp(%s), %s, %s, %s, %s, %s)",
-                        (pair, ts, low, high, open_, close, volume),
+                records = fetch_pair_candles(session, pair)
+                if records:
+                    execute_values(
+                        cur,
+                        INSERT_CANDLES_TEMPLATE,
+                        records,
+                        template="(%s, to_timestamp(%s), %s, %s, %s, %s, %s)",
                     )
-                conn.commit()
-                print(f"Loaded {len(rows)} candles for {pair}")
+                    conn.commit()
+                print(f"Loaded {len(records)} candles for {pair}")
                 time.sleep(1)
     finally:
         conn.close()

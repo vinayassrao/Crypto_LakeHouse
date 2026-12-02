@@ -1,25 +1,19 @@
 import json
 import logging
-import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
 from kafka import KafkaConsumer
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(str(Path(__file__).resolve().parent))
 from db import get_conn
-
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+from settings import BATCH_COMMIT_SIZE, BOOTSTRAP_SERVERS, TOPIC
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
-
-TOPIC = os.getenv("KAFKA_TOPIC_TRADES", "trades.raw")
-BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
 CREATE_RAW_TRADES_SQL = """
     CREATE TABLE IF NOT EXISTS raw_trades (
@@ -31,7 +25,9 @@ CREATE_RAW_TRADES_SQL = """
         price       DOUBLE PRECISION,
         event_time  TIMESTAMPTZ,
         ingested_at TIMESTAMPTZ DEFAULT now()
-    )
+    );
+    CREATE INDEX IF NOT EXISTS idx_raw_trades_product_time
+        ON raw_trades (product_id, event_time DESC);
 """
 
 INSERT_RAW_TRADE_SQL = """
@@ -42,17 +38,28 @@ INSERT_RAW_TRADE_SQL = """
 
 
 def ensure_raw_trades_table(conn) -> None:
+    """Create raw_trades table and lookup index if they do not exist."""
     with conn.cursor() as cur:
         cur.execute(CREATE_RAW_TRADES_SQL)
     conn.commit()
 
 
-def main() -> None:
-    conn = get_conn()
-    ensure_raw_trades_table(conn)
-    logger.info("Table raw_trades ready.")
+def parse_trade_record(payload: dict) -> tuple:
+    """Validate and coerce an incoming Kafka trade message into a SQL parameter tuple."""
+    return (
+        int(payload["trade_id"]),
+        int(payload["sequence"]),
+        str(payload["product_id"]),
+        str(payload["side"]),
+        float(payload["size"]),
+        float(payload["price"]),
+        payload["time"],
+    )
 
-    consumer = KafkaConsumer(
+
+def create_consumer() -> KafkaConsumer:
+    """Create a KafkaConsumer reading JSON trade messages from the trades topic."""
+    return KafkaConsumer(
         TOPIC,
         bootstrap_servers=BOOTSTRAP_SERVERS,
         value_deserializer=lambda m: json.loads(m.decode("utf-8")),
@@ -60,28 +67,36 @@ def main() -> None:
         group_id="trade-loader",
     )
 
+
+def main() -> None:
+    """Consume trades from Kafka and persist them into PostgreSQL raw_trades."""
+    conn = get_conn()
+    ensure_raw_trades_table(conn)
+    logger.info("Table raw_trades ready (batch_size=%s).", BATCH_COMMIT_SIZE)
+
+    consumer = create_consumer()
     logger.info("Listening for trades on topic %s...", TOPIC)
+    pending = 0
     try:
         with conn.cursor() as cur:
             for msg in consumer:
-                t = msg.value
-                cur.execute(
-                    INSERT_RAW_TRADE_SQL,
-                    (
-                        t["trade_id"],
-                        t["sequence"],
-                        t["product_id"],
-                        t["side"],
-                        float(t["size"]),
-                        float(t["price"]),
-                        t["time"],
-                    ),
-                )
-                conn.commit()
-                logger.info("Inserted trade: %s @ %s", t["product_id"], t["price"])
+                try:
+                    row = parse_trade_record(msg.value)
+                except (KeyError, TypeError, ValueError) as exc:
+                    logger.warning("Skipping malformed Kafka trade payload: %s", exc)
+                    continue
+
+                cur.execute(INSERT_RAW_TRADE_SQL, row)
+                pending += 1
+                if pending >= BATCH_COMMIT_SIZE:
+                    conn.commit()
+                    pending = 0
+                logger.info("Inserted trade: %s @ %s", row[2], row[5])
     except KeyboardInterrupt:
         logger.info("Consumer stopped by user.")
     finally:
+        if pending > 0 and not conn.closed:
+            conn.commit()
         consumer.close()
         conn.close()
 

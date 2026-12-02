@@ -83,7 +83,7 @@
       {% for ep in api_endpoints %}
         <a href="{{ ep.path }}" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-alt);">
           <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;">{{ ep.path }}</span>
-          <span class="badge" style="background: var(--surface); border: 1px solid var(--border); color: var(--muted);">JSON</span>
+          <span class="badge" style="background: var(--surface); border: 1px solid var(--border); color: var(--muted);">{{ ep.format|default:"JSON" }}</span>
         </a>
       {% endfor %}
     </div>

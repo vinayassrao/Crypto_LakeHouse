@@ -1,3 +1,11 @@
+{{
+    config(
+        post_hook=[
+            "CREATE INDEX IF NOT EXISTS idx_fact_trades_product_time ON {{ this }} (product_id, event_time DESC)"
+        ]
+    )
+}}
+
 select
     t.trade_id,
     t.product_id,

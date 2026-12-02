@@ -1,3 +1,11 @@
+{{
+    config(
+        post_hook=[
+            "CREATE INDEX IF NOT EXISTS idx_agg_hourly_ohlc_product_hour ON {{ this }} (product_id, hour DESC)"
+        ]
+    )
+}}
+
 -- Postgres has no first()/last() ordered aggregate; array_agg(...)[1]
 -- picks the earliest and latest trade price within each hour bucket.
 select

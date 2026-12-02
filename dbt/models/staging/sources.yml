@@ -3,6 +3,13 @@ version: 2
 sources:
   - name: raw
     schema: public
+    loaded_at_field: ingested_at
     tables:
       - name: raw_trades
+        freshness:
+          warn_after: {count: 24, period: hour}
+          error_after: {count: 168, period: hour}
       - name: raw_candles
+        freshness:
+          warn_after: {count: 48, period: hour}
+          error_after: {count: 168, period: hour}

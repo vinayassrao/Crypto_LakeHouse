@@ -4,10 +4,11 @@ from datetime import datetime, timedelta
 
 import psycopg2
 import requests
-from airflow.operators.python import PythonOperator
-from psycopg2.extras import execute_values
-
 from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.operators.trigger_dagrun import TriggerDagRunOperator
+from alerting import notify_failure
+from psycopg2.extras import execute_values
 
 DEFAULT_PAIRS = (
     "BTC-USD,ETH-USD,SOL-USD,"
@@ -94,10 +95,19 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule="@daily",
     catchup=False,
-    default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},
+    default_args={
+        "retries": 2,
+        "retry_delay": timedelta(minutes=5),
+        "on_failure_callback": notify_failure,
+    },
     tags=["crypto-lakehouse", "batch"],
 ) as dag:
-    PythonOperator(
+    load_candles = PythonOperator(
         task_id="fetch_and_load_candles",
         python_callable=fetch_and_load,
     )
+    trigger_dbt = TriggerDagRunOperator(
+        task_id="trigger_dbt_transform",
+        trigger_dag_id="dbt_transform",
+    )
+    load_candles >> trigger_dbt

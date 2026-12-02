@@ -1,4 +1,4 @@
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 
 from . import services
@@ -302,6 +302,7 @@ def pipeline_view(request):
                     "path": f"/api/reconciliation/{ctx['query_suffix']}",
                     "desc": "Stream vs official candle diff",
                 },
+                {"path": "/metrics/", "desc": "Prometheus exposition metrics", "format": "PROM"},
             ],
         }
     )
@@ -446,4 +447,12 @@ def live_api(request):
             fx_rates=fx_rates,
             source_mode=source_mode,
         )
+    )
+
+
+def metrics_view(request):
+    """Expose Prometheus-compatible warehouse and reconciliation metrics."""
+    return HttpResponse(
+        services.get_prometheus_metrics(),
+        content_type="text/plain; version=0.0.4; charset=utf-8",
     )

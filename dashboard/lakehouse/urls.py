@@ -19,4 +19,5 @@ urlpatterns = [
     path("api/reconciliation/", views.reconciliation_api, name="reconciliation_api"),
     path("api/daily-volume/", views.daily_volume_api, name="daily_volume_api"),
     path("api/live/", views.live_api, name="live_api"),
+    path("metrics/", views.metrics_view, name="metrics"),
 ]

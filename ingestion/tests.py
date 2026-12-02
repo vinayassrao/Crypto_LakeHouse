@@ -73,6 +73,28 @@ class IngestionUnitTests(unittest.TestCase):
         self.assertAlmostEqual(row[4], 1.5)
         self.assertAlmostEqual(row[5], 2000.25)
 
+    def test_build_pair_groups_supports_single_and_per_pair_modes(self):
+        """Verify producer groups all pairs together or isolates one pair per worker."""
+        pairs = ["BTC-USD", "ETH-USD"]
+        self.assertEqual(producer.build_pair_groups(pairs, "single"), [["BTC-USD", "ETH-USD"]])
+        self.assertEqual(producer.build_pair_groups(pairs, "per_pair"), [["BTC-USD"], ["ETH-USD"]])
+        self.assertEqual(producer.build_pair_groups([], "per_pair"), [])
+
+    def test_airflow_alerting_payload(self):
+        """Verify Airflow failure callback formats DAG and task identifiers cleanly."""
+        dags_dir = str(Path(__file__).resolve().parent.parent / "airflow" / "dags")
+        if dags_dir not in sys.path:
+            sys.path.insert(0, dags_dir)
+        import alerting
+
+        fake_ti = MagicMock(dag_id="daily_candles", task_id="fetch_and_load_candles")
+        payload = alerting.build_failure_payload(
+            {"task_instance": fake_ti, "run_id": "manual__1", "exception": "timeout"}
+        )
+        self.assertIn("daily_candles", payload["text"])
+        self.assertIn("fetch_and_load_candles", payload["text"])
+        self.assertIn("timeout", payload["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

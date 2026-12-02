@@ -49,7 +49,10 @@ services:
       retries: 10
 
   airflow:
-    image: apache/airflow:2.9.0
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile
+    image: crypto-lakehouse-airflow:2.9.0
     container_name: airflow
     depends_on:
       airflow-db:
@@ -68,14 +71,38 @@ services:
       PG_USER: ${PG_USER:-lake}
       PG_PASSWORD: ${PG_PASSWORD:-lakepass}
       CRYPTO_PAIRS: ${CRYPTO_PAIRS:-BTC-USD,ETH-USD,SOL-USD,BTC-EUR,ETH-EUR,BTC-GBP,XRP-USD,ADA-USD,DOGE-USD}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
+      - ./dbt:/opt/airflow/dbt
     command: >
       bash -c "airflow db migrate &&
         (airflow users create --username airflow --password airflow
           --firstname Admin --lastname User --role Admin
           --email admin@example.com || true) &&
         airflow standalone"
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: crypto-lakehouse-dashboard:latest
+    container_name: dashboard
+    profiles: ["web"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    environment:
+      PG_HOST: ${WEB_PG_HOST:-host.docker.internal}
+      PG_PORT: ${PG_PORT:-5432}
+      PG_DB: ${PG_DB:-warehouse}
+      PG_USER: ${PG_USER:-lake}
+      PG_PASSWORD: ${PG_PASSWORD:-lakepass}
+      CRYPTO_PAIRS: ${CRYPTO_PAIRS:-BTC-USD,ETH-USD,SOL-USD,BTC-EUR,ETH-EUR,BTC-GBP,XRP-USD,ADA-USD,DOGE-USD}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-in-production}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
 
 volumes:
   warehouse_data:

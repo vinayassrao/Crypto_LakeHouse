@@ -355,3 +355,47 @@ class DashboardAndApiTests(SimpleTestCase):
         live_json = self.client.get("/api/live/?pair=BTC-USD&currency=EUR&source=coinbase").json()
         self.assertEqual(live_json["source"], "coinbase_ticker")
         self.assertEqual(live_json["latest"]["price"], 55000.0)
+
+    @patch("lakehouse.services.get_reconciliation_health")
+    @patch("lakehouse.services.get_pipeline_status")
+    def test_prometheus_metrics_endpoint(self, mock_status, mock_health):
+        """Verify /metrics/ emits Prometheus text format for both up and down DB states."""
+        mock_status.return_value = {
+            "db_connected": True,
+            "error": None,
+            "counts": {
+                "raw_trades": 3500,
+                "raw_candles": 5250,
+                "fact_trades": 3500,
+                "reconciliation": 3150,
+            },
+        }
+        mock_health.return_value = {
+            "OK": 8,
+            "DIVERGENT": 2,
+            "NO_STREAM_DATA": 90,
+            "TOTAL": 100,
+            "streamed_total": 10,
+            "ok_pct": 80.0,
+            "overall_ok_pct": 8.0,
+        }
+        resp = self.client.get("/metrics/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/plain", resp["Content-Type"])
+        self.assertContains(resp, "lakehouse_db_up 1")
+        self.assertContains(resp, "lakehouse_raw_trades_total 3500")
+        self.assertContains(resp, "lakehouse_reconciliation_ok_ratio 0.8000")
+
+        mock_status.return_value = {
+            "db_connected": False,
+            "error": "down",
+            "counts": {
+                "raw_trades": None,
+                "raw_candles": None,
+                "fact_trades": None,
+                "reconciliation": None,
+            },
+        }
+        down_resp = self.client.get("/metrics/")
+        self.assertEqual(down_resp.status_code, 200)
+        self.assertContains(down_resp, "lakehouse_db_up 0")

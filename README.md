@@ -48,21 +48,25 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
 │   ├── db.py                       # Shared psycopg2 warehouse helper
 │   ├── producer.py                 # Coinbase WebSocket -> Kafka (with sequence-gap logging)
 │   └── consumer.py                 # Kafka -> Postgres public.raw_trades
-├── airflow/dags/
-│   ├── daily_candles_dag.py        # Daily Coinbase REST candles -> public.raw_candles
-│   └── dbt_run_dag.py              # Documented production dbt orchestration note
+├── airflow/
+│   ├── Dockerfile                  # Custom Airflow 2.9 image with dbt-postgres
+│   └── dags/
+│       ├── alerting.py             # Optional webhook failure callback
+│       ├── daily_candles_dag.py    # Daily Coinbase REST candles -> triggers dbt_transform
+│       └── dbt_run_dag.py          # Automated dbt run + dbt test DAG
 ├── dbt/
 │   ├── dbt_project.yml
 │   ├── profiles.yml                # Targets warehouse.analytics
 │   └── models/
 │       ├── schema.yml              # dbt data quality tests
-│       ├── staging/                # stg_trades, stg_candles (views)
+│       ├── staging/                # stg_trades, stg_candles (views) + source freshness
 │       └── marts/                  # dim_pair, fact_trades, agg_hourly_ohlc,
-│                                   # agg_daily_volume, reconciliation (tables)
+│                                   # agg_daily_volume, reconciliation (tables + indexes)
 └── dashboard/
+    ├── Dockerfile                  # Gunicorn + WhiteNoise production web image
     ├── manage.py
     ├── config/                     # Django settings & URL routing (PostgreSQL backend)
-    └── lakehouse/                  # Unmanaged warehouse models, SQL services, UI & API
+    └── lakehouse/                  # Unmanaged warehouse models, SQL services, UI, API & /metrics/
 ```
 
 ## Setup & Runbook
@@ -130,6 +134,7 @@ For a detailed walkthrough of every tab, chart, filter, and badge, see the [User
 - `/api/ohlc/?pair=BTC-USD&currency=NATIVE` — Hourly OHLC series (with optional FX conversion)
 - `/api/reconciliation/?pair=BTC-USD` — Stream vs official candle reconciliation
 - `/api/daily-volume/?pair=BTC-USD&currency=NATIVE` — Daily streamed volume
+- `/metrics/` — Prometheus text exposition metrics (`lakehouse_db_up`, row counts, reconciliation OK ratio)
 - `/admin/` — Django Admin (read-only views for `analytics.dim_pair` and `analytics.fact_trades`)
 
 ## Tradeoffs & Decisions
@@ -141,16 +146,15 @@ For a detailed walkthrough of every tab, chart, filter, and badge, see the [User
 
 ## Production Readiness Roadmap
 
-This project runs locally for portfolio and learning use. To promote it to a **production stage**, the following changes are required:
+This project supports local development by default and includes production hardening foundations:
 
-### Already Implemented Locally
-- Composite Postgres indexes on `raw_trades (product_id, event_time DESC)` and `raw_candles (product_id, candle_time DESC)` (`ingestion/consumer.py`, `airflow/dags/daily_candles_dag.py`).
-- Batched PostgreSQL inserts (`execute_values` in the Airflow DAG) and configurable `CONSUMER_BATCH_SIZE` commits in `ingestion/consumer.py`.
-- GitHub Actions CI (`ruff` lint + ingestion & Django unit tests).
+### Implemented
+- **Warehouse Indexes & Freshness:** Composite Postgres indexes on `raw_trades (product_id, event_time DESC)`, `raw_candles (product_id, candle_time DESC)`, `analytics.fact_trades (product_id, event_time DESC)`, and `analytics.agg_hourly_ohlc (product_id, hour DESC)` (via dbt `post_hook`), plus `dbt source freshness` thresholds in `dbt/models/staging/sources.yml`.
+- **Automated Orchestration & Alerting:** Custom `airflow/Dockerfile` with `dbt-postgres`, `daily_candles` triggering `dbt_transform` (`dbt run && dbt test`), and `ALERT_WEBHOOK_URL` failure callbacks in `airflow/dags/alerting.py`.
+- **Streaming Resilience:** Batched DB inserts (`execute_values`, `CONSUMER_BATCH_SIZE`), `WS_MODE=single|per_pair` dedicated WebSocket workers, Kafka `acks`/`retries`, and `SIGTERM` graceful shutdown.
+- **Django Production Serving & Observability:** `dashboard/Dockerfile` with `gunicorn` + `WhiteNoise`, HTTPS/cookie hardening when `DJANGO_DEBUG=false`, optional `dashboard` Compose profile (`docker compose --profile web up -d`), and `/metrics/` Prometheus exposition endpoint.
+- **CI:** GitHub Actions running `ruff`, ingestion unit tests, and Django tests.
 
-### Required Before Going to Production
-- **Warehouse & Scaling:** Swap local PostgreSQL for managed RDS / Cloud SQL (env vars only), add a dbt `post-hook` index on `analytics.fact_trades (product_id, event_time DESC)`, and migrate analytics to Snowflake or BigQuery (via `dbt-snowflake` / `dbt-bigquery`) if query volume grows to OLAP scale.
-- **Streaming Reliability:** Replace single-node Kafka + `kafka-python` with a multi-broker managed cluster (AWS MSK / Confluent Cloud, replication factor ≥ 3) using `confluent-kafka`, and open one WebSocket connection per `product_id` as Coinbase recommends for high-throughput feeds.
-- **Automated Orchestration:** Build a custom Airflow Docker image with `dbt-postgres` installed (or use Astronomer Cosmos) so `daily_candles` automatically triggers `dbt run` and `dbt test` without manual execution.
-- **Django App Hardening:** Disable `DJANGO_DEBUG=false`, set a strong `DJANGO_SECRET_KEY`, lock down `DJANGO_ALLOWED_HOSTS`, serve via Gunicorn/Uvicorn behind Nginx/TLS instead of `manage.py runserver`, and serve static assets (`logo.jpg`, admin CSS) via `collectstatic` + WhiteNoise or a CDN.
-- **Observability & Alerting:** Add Prometheus + Grafana metrics (Kafka consumer lag, WebSocket reconnects, sequence gaps), `dbt source freshness` checks, and automated alerts (Slack/PagerDuty) when `dbt test` or Airflow tasks fail.
+### Cloud / Infrastructure Upgrades Needed for Full Production
+- **Managed Cloud Services:** Swap local Postgres for managed RDS / Cloud SQL (or Snowflake/BigQuery via dbt adapter swap at OLAP scale) and single-broker Kafka for multi-broker managed Kafka (MSK / Confluent Cloud) with `confluent-kafka`.
+- **External Monitoring & Secrets:** Point Prometheus + Grafana at `/metrics/`, set `ALERT_WEBHOOK_URL` to Slack/PagerDuty, and manage secrets via a vault/cloud secret manager.

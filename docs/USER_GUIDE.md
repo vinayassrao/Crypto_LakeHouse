@@ -117,3 +117,4 @@ Focused on data-engineering observability, quality gates, and API access:
 | `/api/daily-volume/?pair=BTC-USD&currency=NATIVE` | Daily streamed volume and notional totals from `analytics.agg_daily_volume` |
 | `/api/pairs/?quote=ALL` | List of tracked trading pairs and quote currencies |
 | `/api/currencies/` | Supported display currencies and live Coinbase USD FX rates |
+| `/metrics/` | Prometheus text metrics (`lakehouse_db_up`, row counts, reconciliation OK ratio) |

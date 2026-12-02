@@ -37,6 +37,7 @@ __all__ = [
     "get_multi_pair_series",
     "get_pairs",
     "get_pipeline_status",
+    "get_prometheus_metrics",
     "get_quote_currencies",
     "get_recent_trades",
     "get_reconciliation",
@@ -392,3 +393,40 @@ def get_live_stream_snapshot(
         "points": converted_points,
         "server_time": datetime.now(UTC).isoformat(),
     }
+
+
+def get_prometheus_metrics() -> str:
+    """Render Prometheus text exposition metrics for pipeline and reconciliation health."""
+    status = get_pipeline_status()
+    db_up = 1 if status["db_connected"] else 0
+    counts = status["counts"]
+    lines = [
+        "# HELP lakehouse_db_up Whether warehouse PostgreSQL is reachable (1=up, 0=down).",
+        "# TYPE lakehouse_db_up gauge",
+        f"lakehouse_db_up {db_up}",
+        "# HELP lakehouse_raw_trades_total Total rows in public.raw_trades.",
+        "# TYPE lakehouse_raw_trades_total gauge",
+        f"lakehouse_raw_trades_total {counts['raw_trades'] or 0}",
+        "# HELP lakehouse_raw_candles_total Total rows in public.raw_candles.",
+        "# TYPE lakehouse_raw_candles_total gauge",
+        f"lakehouse_raw_candles_total {counts['raw_candles'] or 0}",
+        "# HELP lakehouse_fact_trades_total Total rows in analytics.fact_trades.",
+        "# TYPE lakehouse_fact_trades_total gauge",
+        f"lakehouse_fact_trades_total {counts['fact_trades'] or 0}",
+    ]
+
+    if status["db_connected"]:
+        recon = get_reconciliation_health()
+        lines.extend(
+            [
+                "# HELP lakehouse_reconciliation_ok_ratio Share of streamed days marked OK (0-1).",
+                "# TYPE lakehouse_reconciliation_ok_ratio gauge",
+                f"lakehouse_reconciliation_ok_ratio {recon['ok_pct'] / 100.0:.4f}",
+                "# HELP lakehouse_reconciliation_total Reconciliation row counts by status.",
+                "# TYPE lakehouse_reconciliation_total gauge",
+                f'lakehouse_reconciliation_total{{status="OK"}} {recon["OK"]}',
+                f'lakehouse_reconciliation_total{{status="DIVERGENT"}} {recon["DIVERGENT"]}',
+                f'lakehouse_reconciliation_total{{status="NO_STREAM_DATA"}} {recon["NO_STREAM_DATA"]}',
+            ]
+        )
+    return "\n".join(lines) + "\n"

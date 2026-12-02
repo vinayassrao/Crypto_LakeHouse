@@ -25,6 +25,9 @@ def parse_pairs(raw: str | None = None) -> list[str]:
 
 PAIRS = parse_pairs()
 WS_URL = os.getenv("COINBASE_WS_URL", "wss://ws-feed.exchange.coinbase.com")
+WS_MODE = os.getenv("WS_MODE", "single").strip().lower()
 TOPIC = os.getenv("KAFKA_TOPIC_TRADES", "trades.raw")
 BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+PRODUCER_ACKS = os.getenv("PRODUCER_ACKS", "all")
+PRODUCER_RETRIES = max(0, int(os.getenv("PRODUCER_RETRIES", "5")))
 BATCH_COMMIT_SIZE = max(1, int(os.getenv("CONSUMER_BATCH_SIZE", "1")))

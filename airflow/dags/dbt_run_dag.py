@@ -1,10 +1,27 @@
-"""Optional dbt orchestration placeholder.
+from datetime import datetime, timedelta
 
-Per Section 5.8 of the build guide, dbt is executed manually from the host
-(`cd dbt && dbt run --profiles-dir .`) because the stock `apache/airflow:2.9.0`
-image does not ship with `dbt-postgres`.
+from airflow import DAG
+from airflow.operators.bash import BashOperator
+from alerting import notify_failure
 
-Production upgrade path: build a custom Airflow image with `dbt-postgres`
-installed and trigger `dbt run` / `dbt test` via `BashOperator` or
-Astronomer Cosmos after `daily_candles` completes.
-"""
+with DAG(
+    dag_id="dbt_transform",
+    start_date=datetime(2026, 1, 1),
+    schedule=None,
+    catchup=False,
+    default_args={
+        "retries": 1,
+        "retry_delay": timedelta(minutes=2),
+        "on_failure_callback": notify_failure,
+    },
+    tags=["crypto-lakehouse", "dbt"],
+) as dag:
+    dbt_run = BashOperator(
+        task_id="dbt_run",
+        bash_command="cd /opt/airflow/dbt && dbt run --profiles-dir .",
+    )
+    dbt_test = BashOperator(
+        task_id="dbt_test",
+        bash_command="cd /opt/airflow/dbt && dbt test --profiles-dir .",
+    )
+    dbt_run >> dbt_test

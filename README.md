@@ -41,9 +41,14 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
 
 ```text
 .
-├── docker-compose.yml              # Kafka, warehouse Postgres, Airflow Postgres, Airflow
+├── docker-compose.yml              # Kafka, warehouse Postgres, Airflow Postgres, Airflow, Dashboard
+├── pyproject.toml                  # Ruff lint & import-sorting rules
 ├── requirements.txt                # Pinned Python dependencies
 ├── .env.example                    # Environment variable template
+├── docs/
+│   ├── USER_GUIDE.md               # Beginner zero-to-run setup & UI navigation guide
+│   ├── INTERVIEW_GUIDE.md          # Zero-to-hero code walkthrough, screenshots & interview Q&A
+│   └── images/                     # Live dashboard & /metrics/ screenshots
 ├── ingestion/
 │   ├── db.py                       # Shared psycopg2 warehouse helper
 │   ├── producer.py                 # Coinbase WebSocket -> Kafka (with sequence-gap logging)
@@ -72,11 +77,16 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
 ## Setup & Runbook
 
 1. **Prerequisites:** Python 3.12+, Docker Desktop, Git.
-2. **Environment variables:**
+2. **Download & enter the project:**
+   ```bash
+   git clone https://github.com/vinayassrao/Crypto_LakeHouse.git
+   cd Crypto_LakeHouse
+   ```
+3. **Environment variables:**
    ```bash
    cp .env.example .env
    ```
-3. **Python virtual environment:**
+4. **Python virtual environment:**
    ```bash
    python -m venv .venv
    # Windows (Git Bash): source .venv/Scripts/activate
@@ -84,32 +94,32 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
    # macOS/Linux: source .venv/bin/activate
    pip install -r requirements.txt
    ```
-4. **Start infrastructure (Docker Desktop must be running):**
+5. **Start infrastructure (Docker Desktop must be running):**
    ```bash
-   docker compose up -d
-   docker compose ps
+   # Fresh machine without local PostgreSQL on port 5432:
+   docker compose --profile docker-postgres --profile web up -d
+   # Or if host PostgreSQL already uses port 5432:
+   docker compose --profile web up -d
+   docker compose --profile web ps
    ```
-5. **Start streaming ingestion (two terminals):**
+6. **Start streaming ingestion (two terminals, with `.venv` activated in both):**
    ```bash
    python ingestion/producer.py
    python ingestion/consumer.py
    ```
-6. **Trigger batch candles in Airflow:**
+7. **Batch candles & dbt in Airflow:**
    - Open `http://localhost:8080` (login: `airflow` / `airflow`).
-   - Unpause and trigger the `daily_candles` DAG.
-7. **Run dbt models & data quality tests:**
+   - Both `daily_candles` and `dbt_transform` are enabled automatically (`daily_candles` triggers `dbt_transform`).
+8. **Run dbt models & data quality tests manually (optional):**
    ```bash
    cd dbt
    dbt run --profiles-dir .
    dbt test --profiles-dir .
    cd ..
    ```
-8. **Run Django migrations & launch the Django dashboard:**
-   ```bash
-   python dashboard/manage.py migrate
-   python dashboard/manage.py runserver
-   ```
-   Open `http://127.0.0.1:8000/`.
+9. **Open the Dashboard:**
+   - Docker dashboard is already running on `http://127.0.0.1:8000/`.
+   - Or run locally during development: `python dashboard/manage.py migrate && python dashboard/manage.py runserver`.
 
 ### Multi-Currency Support
 
@@ -119,7 +129,7 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
 
 ### Django Pages & Endpoints
 
-For a detailed walkthrough of every tab, chart, filter, and badge, see the [User & Navigation Guide](docs/USER_GUIDE.md).
+For a complete beginner setup from scratch and tab-by-tab guide, see the [Beginner's Complete Setup & User Guide](docs/USER_GUIDE.md). For a deep file-by-file code explanation, architecture decisions, screenshots, and Q&A, see the [Zero-to-Hero Code & Interview Guide](docs/INTERVIEW_GUIDE.md).
 
 - `/` — **Overview** (live price card, multi-pair normalized comparison, multi-currency market table with 14d sparklines, pipeline & QA snapshot)
 - `/live/` — **Live Stream** (real-time price chart with Postgres Stream vs Coinbase Spot toggle, pause/poll controls, and recent streamed trades)

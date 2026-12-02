@@ -52,7 +52,7 @@ def _resolve_display_fx(request) -> tuple[str, dict[str, float], bool]:
 def _selected_compare_pairs(
     request, filtered_pairs: list[str], primary_pair: str
 ) -> list[str]:
-    """Resolve up to 5 comparison pairs, prioritizing major USD pairs when unspecified."""
+    """Resolve up to 5 comparison pairs, leading with primary_pair and major benchmarks."""
     requested: list[str] = []
     for raw in request.GET.getlist("compare"):
         candidate = raw.strip().upper()
@@ -60,15 +60,16 @@ def _selected_compare_pairs(
             requested.append(candidate)
     if requested:
         return requested[:5]
-    preferred = [p for p in ("BTC-USD", "ETH-USD", "SOL-USD") if p in filtered_pairs]
-    for p in filtered_pairs:
-        if len(preferred) >= 3:
+
+    ordered: list[str] = []
+    if primary_pair in filtered_pairs:
+        ordered.append(primary_pair)
+    for candidate in ("BTC-USD", "ETH-USD", "SOL-USD", *filtered_pairs):
+        if len(ordered) >= 3:
             break
-        if p not in preferred:
-            preferred.append(p)
-    if primary_pair in filtered_pairs and primary_pair not in preferred:
-        preferred = [primary_pair, *preferred[:2]]
-    return preferred[:3]
+        if candidate in filtered_pairs and candidate not in ordered:
+            ordered.append(candidate)
+    return ordered
 
 
 def _base_context(request, active_tab: str) -> dict:

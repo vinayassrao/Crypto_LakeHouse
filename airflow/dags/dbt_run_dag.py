@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.operators.bash import BashOperator
+
 from alerting import notify_failure
 
 with DAG(
@@ -9,6 +10,7 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule=None,
     catchup=False,
+    is_paused_upon_creation=False,
     default_args={
         "retries": 1,
         "retry_delay": timedelta(minutes=2),

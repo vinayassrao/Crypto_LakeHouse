@@ -133,11 +133,11 @@
       label: p,
       data: comparePerf[p].map(pt => pt.pct_change),
       borderColor: palette[idx % palette.length],
-      backgroundColor: idx === 0 ? "rgba(196, 110, 66, 0.14)" : "rgba(38, 43, 41, 0.05)",
+      backgroundColor: "transparent",
       borderWidth: 2,
       pointRadius: 2,
       tension: 0.35,
-      fill: idx === 0
+      fill: false
     }));
     new Chart(document.getElementById("ovHeroChart"), {
       type: "line",

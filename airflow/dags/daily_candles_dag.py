@@ -7,8 +7,9 @@ import requests
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
-from alerting import notify_failure
 from psycopg2.extras import execute_values
+
+from alerting import notify_failure
 
 DEFAULT_PAIRS = (
     "BTC-USD,ETH-USD,SOL-USD,"
@@ -95,6 +96,7 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule="@daily",
     catchup=False,
+    is_paused_upon_creation=False,
     default_args={
         "retries": 2,
         "retry_delay": timedelta(minutes=5),

@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-from django.test import Client, SimpleTestCase
+from django.test import Client, RequestFactory, SimpleTestCase
 
-from lakehouse import repository, services
+from lakehouse import repository, services, views
 
 
 class CurrencyHelpersTests(SimpleTestCase):
@@ -399,3 +399,24 @@ class DashboardAndApiTests(SimpleTestCase):
         down_resp = self.client.get("/metrics/")
         self.assertEqual(down_resp.status_code, 200)
         self.assertContains(down_resp, "lakehouse_db_up 0")
+
+    def test_selected_compare_pairs_leads_with_primary_pair(self):
+        """Verify selected Base Asset leads the comparison list ahead of major benchmarks."""
+        rf = RequestFactory()
+        pairs = ["ADA-USD", "BTC-EUR", "BTC-USD", "ETH-USD", "SOL-USD"]
+        self.assertEqual(
+            views._selected_compare_pairs(rf.get("/"), pairs, "ETH-USD"),
+            ["ETH-USD", "BTC-USD", "SOL-USD"],
+        )
+        self.assertEqual(
+            views._selected_compare_pairs(rf.get("/"), pairs, "ADA-USD"),
+            ["ADA-USD", "BTC-USD", "ETH-USD"],
+        )
+        self.assertEqual(
+            views._selected_compare_pairs(rf.get("/?compare=SOL-USD&compare=ADA-USD"), pairs, "BTC-USD"),
+            ["SOL-USD", "ADA-USD"],
+        )
+        self.assertEqual(
+            views._selected_compare_pairs(rf.get("/"), ["BTC-EUR", "ETH-EUR"], "ETH-EUR"),
+            ["ETH-EUR", "BTC-EUR"],
+        )

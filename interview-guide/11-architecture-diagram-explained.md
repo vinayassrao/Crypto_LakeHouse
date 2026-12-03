@@ -10,6 +10,8 @@ Rendered diagram (locked in Stage 1.5 across all chapters):
 
 ![Approved Crypto Lakehouse Component Diagram](assets/diagrams/02-architecture-components.png)
 
+> **What this master diagram is saying (explain like I'm 10):** Picture this project as an automated coin-price newspaper and fact-checker across five colored zones from top to bottom. **At the top (`1–2`)**, Coinbase broadcasts live trades continuously and publishes daily summary sheets. **On the green left track (`3–5`)**, a fast relay team catches every live trade and drops it onto a conveyor belt (`Kafka`) into PostgreSQL (`9`). **On the beige right track (`6–8`)**, a nightly scheduler collects official daily candles and tells our SQL kitchen (`10–12`) to wash away duplicates, build charts, and check `13` safety rules. **At the bottom (`13–15`)**, Django serves live tickers and interactive graphs to your browser while ringing failure alarms and sharing health vitals with Prometheus.
+
 <details>
 <summary>Canonical Mermaid source (locked in Stage 1.5)</summary>
 
@@ -1109,6 +1111,8 @@ Suppose you are viewing **`Analytics & OHLC`** ([`assets/screens/03-analytics-oh
 
 ![Original Nov 25 README ASCII Diagram](assets/diagrams/00-old-readme-architecture.png)
 
+> **What this before-picture shows (simple story):** This early 8-box drawing shows the starter sketch before adding our second dbt scheduler (`dbt_transform`), the metadata keeper (`airflow-db`), fast shortcuts directly to raw/spot prices (`N` & `P`), alert bells, and Prometheus gauges—and notice the orange `daily` arrow pointed *left* toward Coinbase by mistake instead of *in* from Coinbase.
+
 ### Verified Commit Timeline (`git diff --shortstat 30d5c3e HEAD`: `61 files changed, +4,955 insertions, -34 deletions`)
 
 | Phase & Commit(s) | Date | What Changed in Codebase `[From commits/docs]` | Architecture Evolution Effect (`[From commits/docs]` / `[Inferred]`) |
@@ -1128,6 +1132,8 @@ Suppose you are viewing **`Analytics & OHLC`** ([`assets/screens/03-analytics-oh
 Use this **6-box skeleton** (`Boxes 1–15` grouped into 6 logical blocks) for fast whiteboard recall while keeping the full numbering ready if probed deeper:
 
 ![6-Box Whiteboard Architecture View](assets/diagrams/whiteboard-6box.png)
+
+> **What this 6-box map is saying (simple story):** To sketch the whole platform in under a minute, fold the `15` boxes into `6` big team clusters: **Coinbase feeds (`1–2`)** feed **Live streaming (`3–5`)** and **Nightly batch + cleaning triggers (`6–8`)** into our **Warehouse kitchen + 13 inspectors (`9–12`)**, which supplies the **Website & Charts (`13–14`)** while **Alarms & Prometheus (`15`)** watch over failures and health counts.
 
 ### 60-Second Spoken Architecture Pitch *(Practice Aloud)*
 
@@ -1211,9 +1217,13 @@ Use this **6-box skeleton** (`Boxes 1–15` grouped into 6 logical blocks) for f
 
 ![Historical Nov 25 README Architecture Diagram](assets/diagrams/00-old-readme-architecture.png)
 
+*What the old Nov 25 picture showed:* An `8`-box rough draft missing the `dbt_transform` automation DAG, separate `airflow-db`, live bypass reads (`Arrows N/P`), and observability (`Box 15`), with the dashed orange arrow accidentally facing outbound instead of inbound from Coinbase.
+
 ### Updated Diagram Applied to [`README.md:7-11`](../README.md#L7-L11)
 
 ![Updated Full-Pipeline Architecture Diagram](assets/diagrams/02-architecture-components.png)
+
+*What the updated picture shows:* Every real data stream, storage vault, automated quality check, live chart API, failure webhook, and `/metrics/` health probe running in the repository today (`15` verified boxes & `20` labeled arrows).
 
 *Key upgrades from the historical sketch to the verified `15`-box / `20`-arrow diagram in [`README.md:7-11`](../README.md#L7-L11):*
 1. **Corrected Arrow `E` direction:** Coinbase REST `/candles` flows **inbound** to Airflow (`[2] -> [6]`), rather than Airflow pointing outward to Coinbase.

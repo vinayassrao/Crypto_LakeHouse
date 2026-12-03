@@ -39,6 +39,7 @@
 
 ![6-Box Whiteboard Architecture Sheet](assets/diagrams/whiteboard-6box.png)
 
+- **What this picture is saying (simple story):** Live coin trades fly down the green **top-left conveyor belt** (`3–5 -> 9–12`), while daily midnight checkups ride the **middle-left scheduler** (`6–8`) to fetch official receipts and trigger cleaning tests. At the bottom (`13–14`), the website waiter reads fresh live ticks or cleaned history charts (`N` & `O`), while the orange box (`15`) watches alarms and health counters (`R, S, T`).
 - **Say while explaining:** *"Streaming ticks enter via WebSocket -> Kafka -> Postgres Bronze continuously (`Boxes 1–5 -> 9`), while Airflow pulls daily REST candles and chains dbt to deduplicate, build OHLC marts, and reconcile volume gaps (`Boxes 6–12`). Django (`Box 13`) reads Gold marts (`Arrow O`) for analytics, Bronze (`Arrow N`) or Coinbase Spot (`Arrow P`) for live curves, and exports `/metrics/` (`Arrow T`)."*
 
 ### Sheet 2: Medallion Data Flow & Quality Reconciliation (`Boxes 9–12`)
@@ -47,11 +48,15 @@
 
 ![Medallion Data Flow and Quality Reconciliation Sheet](assets/diagrams/whiteboard-medallion.png)
 
+- **What this picture is saying (simple story):** Think of sorting school photos across three folders from left to right. **Bronze** (`public.*` left card) saves every raw photo untouched even if a double print sneaks in; **Silver** (middle blue card) acts like a smart magnifying glass that hides duplicates and typos without throwing away the originals; and **Gold** (right green card) prints crisp albums, totals, and a fact-checker report card (`reconciliation`) guarded by `13` automated quality rules.
+
 ### Sheet 3: Analytics `1W` AJAX Flow & Live Hybrid Decision (`Boxes 10, 13, 14`)
 
 *(Full sequence diagram: [`04b-seq-analytics-ajax.png`](assets/diagrams/04b-seq-analytics-ajax.png))*
 
 ![Analytics 1W AJAX Flow and Hybrid Live Decision Sheet](assets/diagrams/whiteboard-ajax-hybrid.png)
+
+- **What this picture is saying (simple story):** The top strip traces clicking **`1W`** (`4` hops from button tap -> currency lookup -> database -> redrawn candlestick canvas without reloading). The bottom tree shows how the **Live Stream** acts like a smart traffic light: if our own warehouse received a trade in the last `120s` (green upper box), show real live ticks; if our conveyor belt stopped (reddish middle box), call Coinbase directly for spot price, or show our last saved price if Wi-Fi is offline so the screen never crashes.
 
 ---
 

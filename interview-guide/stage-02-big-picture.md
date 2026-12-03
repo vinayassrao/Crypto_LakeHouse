@@ -27,6 +27,8 @@ Think of **Crypto Market Data Lakehouse** as a digital financial newsroom paired
 ![Analytics 1W Zoom Sequence Diagram](assets/diagrams/04b-seq-analytics-ajax.png)
 *(Canonical Stage 3 sequence diagram `04b`: `assets/diagrams/04b-seq-analytics-ajax.mmd/.png`)*
 
+> **What this picture is saying (like explaining to a 10-year-old):** Think of ordering a price check at a restaurant without leaving your table. When you tap **`1W`** (`1`), the browser sends a quick silent runner (**Arrow `Q`**, `#2`) instead of reloading the whole page. Django checks a 5-minute exchange-rate sticky note (`#4–5` over **Arrow `P`**) so it knows how many Indian Rupees match 1 US Dollar, asks PostgreSQL for the last 7 daily summary cards (`#6–7`), flips the cards into calendar order and multiplies the prices (`#8`), and hands them back (`#9`) so only the chart swaps its bars cleanly (`#10–11`) while the rest of the page stays steady.
+
 ### Step-by-Step Hop Walkthrough
 
 1. **Click in the UI — `[Box 14] Browser UI + Chart.js` (`dashboard/lakehouse/templates/lakehouse/analytics.html:14-16`)**

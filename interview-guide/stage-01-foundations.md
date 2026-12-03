@@ -54,6 +54,8 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 
 ![HTTP vs WebSocket Comparison](assets/diagrams/concept-http-vs-websocket.png)
 
+> **What this diagram is saying (simple story):** Think of checking game scores two different ways. In the **top orange lane (HTTP)**, you call your friend every minute asking *"Anything new?"* and hang up each time — great for daily summary checks. In the **bottom green lane (WebSocket)**, you stay on one continuous speakerphone call (`producer.py` -> Coinbase), so Coinbase yells out every single trade the exact millisecond it happens without you dialing again.
+
 ### Prometheus Exposition Format (`/metrics/`)
 
 - **What it is:** A simple plain-text line format (`# HELP`, `# TYPE`, and `metric_name{label="value"} number`) scraped periodically by monitoring servers like Prometheus.
@@ -79,6 +81,8 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 - **In this repo:** `ingestion/settings.py:29-32`, `ingestion/producer.py:58-66`, `ingestion/consumer.py:60-101`, `docker-compose.yml:2-16`.
 
 ![Kafka Decoupled Stream Buffer](assets/diagrams/concept-kafka-buffer.png)
+
+> **What this diagram is saying (simple story):** Imagine five stations along a candy-packing line. Instead of Coinbase throwing chocolates directly at the warehouse shelf (which drops pieces if the shelf cleaner pauses), **`producer.py` places every trade onto Kafka's moving storage belt (`trades.raw`)**, and **`consumer.py` picks them off in calm batches** into PostgreSQL — so even during traffic spikes or database restarts, nothing gets lost.
 
 ### Sequence Numbers, Threads, Locks & Graceful Shutdown
 
@@ -110,6 +114,8 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 
 ![Database Composite B-Tree Index](assets/diagrams/concept-db-index.png)
 
+> **What this diagram is saying (simple story):** Picture looking up recent Bitcoin prices inside a 5-million-page ledger. Taking the **left orange path (Without Index)** means reading every single page from start to finish and sorting sticky notes in your lap (`O(N)` — slower every day). Taking the **right green path (Composite Index)** means jumping straight to the `"BTC-USD"` alphabet tab, which is already stacked newest-first (`DESC`), and lifting only the top 50 sheets cleanly in milliseconds.
+
 ### ELT vs ETL & Medallion Architecture (Bronze / Silver / Gold)
 
 - **What it is:** In **ELT (Extract, Load, Transform)**, raw data is loaded into the warehouse immediately before cleaning, unlike **ETL** which cleans before loading. In the **Medallion architecture**:
@@ -121,6 +127,8 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 - **In this repo:** `dbt/dbt_project.yml:9-14`, `dbt/models/staging/`, `dbt/models/marts/`, `README.md:138`.
 
 ![Bronze Silver Gold ELT Layers](assets/diagrams/concept-elt-layers.png)
+
+> **What this diagram is saying (simple story):** Follow one kitchen rule across three colored boxes from left to right: **1. Bronze (amber)** locks away every raw grocery receipt exactly as delivered so nothing is ever lost; **2. Silver (blue)** hangs clean virtual sunglasses over those receipts (`views` using zero extra disk) to hide duplicate slips and typos; and **3. Gold (green)** cooks pre-sorted summary scorecards (`dim_pair`, hourly candles, reconciliation) with fast indexes ready for charts.
 
 ### dbt (`source()`, `ref()`, Views vs Tables, Tests, Freshness & `post_hook`)
 

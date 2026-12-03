@@ -36,6 +36,8 @@
 
 ![Decision 3 Local Compose vs Cloud Scale](assets/diagrams/11c-alt-postgres-vs-cloud-lakehouse.png)
 
+> **What this diagram is showing (simple story):** The **left green box** is like cooking every meal in one free home kitchen (one Docker laptop stack with PostgreSQL and single-node Kafka so anyone can clone and run it at zero cost). The **right amber box** shows the exact industrial cloud restaurant setup (Managed Kafka, `per_pair` workers, Snowflake/BigQuery, Grafana) you swap in cleanly when traffic grows to billions of rows.
+
 - **What we chose:** **PostgreSQL 16/18** as the central lakehouse store (`docker-compose.yml:18-34`, `dbt/profiles.yml:5-11`, `dashboard/config/settings.py:73-82`), paired with `DJANGO_DB_ENGINE=sqlite` strictly for fast CI tests (`dashboard/config/settings.py:65-71`).
 - **Why:**
   - `[From commits/docs]`: `README.md:139` explicitly explains DuckDB's single-writer file lock would block concurrent writes from `ingestion/consumer.py` (`Box 5`) and `daily_candles_dag.py` (`Box 6`), dbt builds (`Box 8`), and Django reads (`Box 13`). For multi-terabyte OLAP scale, `README.md:139` and `README.md:155` note swapping `dbt-postgres` for `dbt-snowflake` / BigQuery is straightforward.
@@ -49,6 +51,8 @@
 ## 3. At-Least-Once Kafka + dbt Dedup vs. Stateful Exactly-Once Streaming
 
 ![Decision 2 Kafka Delivery vs dbt Dedup](assets/diagrams/11b-alt-kafka-tx-vs-dbt-dedup.png)
+
+> **What this diagram is showing (simple story):** On the **left green path (what we built)**, fast truck drivers (`consumer.py`) dump every trade box straight onto the Bronze loading dock without pausing to check if a box arrived twice — then Silver SQL (`ROW_NUMBER`) quietly hides duplicates later. On the **right amber path (Flink / 2PC)**, drivers check every ID against a ledger *before* unloading, which keeps docks spotless but adds heavy machinery and slows down fast deliveries.
 
 - **What we chose:**
   - Producer (`Box 3`) configures durability (`acks=all`, `retries=5`, `ingestion/settings.py:31-32`) plus thread-safe `SequenceTracker` gap warnings (`ingestion/producer.py:29-46`).
@@ -65,6 +69,8 @@
 ## 4. Django 6 + Unmanaged Models + Raw Parameterized SQL vs. Streamlit/SQLAlchemy or Pure ORM
 
 ![Decision 1 ORM vs dbt SQL](assets/diagrams/11a-alt-orm-vs-dbt-sql.png)
+
+> **What this diagram is showing (simple story):** The **left green card** separates jobs cleanly so two chefs never bump elbows: **dbt** builds and indexes every warehouse table (`analytics.*`), while **Django** puts a `managed = False` *"Look, Don't Touch"* label on them and uses plain SQL (`repository.py`). The **right amber card** lets Django migrations alter analytics tables directly — which easily clashes whenever dbt rebuilds models.
 
 - **What we chose:**
   - Replaced the earlier Streamlit + SQLAlchemy design (`CORRECTIONS.md:23-64`) with **Django 6** (`requirements.txt`, `README.md:141`).

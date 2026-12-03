@@ -58,25 +58,9 @@ Verified on the running local environment (`docker compose --profile web ps` + a
 
 ### 3. Old README Diagram vs. Current Code Comparison Table
 
-Verbatim original block from `README.md:9-25`:
-
-```text
-STREAMING PATH
-Coinbase WebSocket ──trades──▶ ingestion/producer.py ──▶ Kafka (trades.raw)
-                                                               │
-                                                     ingestion/consumer.py
-                                                               ▼
-BATCH PATH                                       PostgreSQL (warehouse db: public.raw_*)
-Coinbase REST candles ◀─daily─ Airflow DAG ────────────────────┘
-                                                               │
-                                                   dbt (analytics schema)
-                                                   staging (views) ─▶ marts (tables)
-                                                               │
-                                                        dbt tests (gates)
-                                                               │
-                                               Django + PostgreSQL (dashboard/)
-                                               Web UI + JSON API + Read-Only Admin
-```
+Summary of the `8` original nodes shown in commit `30d5c3e` (`README.md:9-25`, rendered visually in [Old README Architecture Diagram](#old-architecture-diagram-rendered-from-readme9-25) below):
+- **Streaming lane:** `Coinbase WebSocket` -> `ingestion/producer.py` -> `Kafka (trades.raw)` -> `ingestion/consumer.py` -> `PostgreSQL (public.raw_*)`.
+- **Batch & serving lane:** `Airflow DAG` (with a reversed leftward arrow toward `Coinbase REST candles`) -> `PostgreSQL` -> `dbt (staging views -> marts -> tests)` -> `Django + PostgreSQL (dashboard/)`.
 
 | In my diagram (`README.md:9-25`) | In the current code | Status | `file:line` |
 |---|---|---|---|
@@ -101,6 +85,8 @@ Coinbase REST candles ◀─daily─ Airflow DAG ──────────�
 *Reason labels: kept faithful to commit `30d5c3e` [From commits/docs].*
 
 ![Old README Architecture Diagram](assets/diagrams/00-old-readme-architecture.png)
+
+> **What this historical picture is saying (simple story):** This early sketch only captured `8` basic boxes and accidentally drew the orange **`daily` arrow pointing backwards** — making it look like Airflow *sent* candles to Coinbase instead of downloading them. It also left out the second chained dbt robot (`dbt_transform`), live direct shortcuts for fresh prices and FX conversion, Gunicorn/Prometheus health monitors, and failure alert bells.
 
 ### Proposed Updated Architecture Diagram (Source of Truth From Current Code)
 
@@ -162,6 +148,8 @@ flowchart TB
 ```
 
 ![Proposed Updated Architecture Diagram](assets/diagrams/02-architecture-components.png)
+
+> **What this full picture is saying (simple story):** Read it from **top to bottom like a five-story factory**. **Floor 1 (top)** is Coinbase outside the building sending live trades (`1`) and daily summaries (`2`). **Floor 2** splits the work into two lanes: a **green non-stop conveyor belt (`3–5`)** catching live ticks every second, and an **Airflow scheduler office (`6–8`)** collecting nightly snapshots and triggering the cleaner robot. **Floor 3 (blue)** is the PostgreSQL storage vault (`9`) feeding Silver clean views (`10`), Gold summary tables (`11`), and `13` quality inspectors (`12`). **Floor 4 (bottom)** is our Django storefront (`13`) painting live charts in your browser (`14`), ringing alert bells, and reporting vitals (`15`).
 
 ### Numbered Box & Arrow Legend (Preview Before Approval)
 

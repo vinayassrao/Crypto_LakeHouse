@@ -36,7 +36,12 @@
 
 ![Decision 3 Local Compose vs Cloud Scale](assets/diagrams/11c-alt-postgres-vs-cloud-lakehouse.png)
 
-> **What this diagram is showing (simple story):** The **left green box** is like cooking every meal in one free home kitchen (one Docker laptop stack with PostgreSQL and single-node Kafka so anyone can clone and run it at zero cost). The **right amber box** shows the exact industrial cloud restaurant setup (Managed Kafka, `per_pair` workers, Snowflake/BigQuery, Grafana) you swap in cleanly when traffic grows to billions of rows.
+> **Simple Explanation (Explain Like I'm 10):** Compare our **left green card** against the **right amber upgrade card**: the **left** lets anyone run the entire lakehouse free on one laptop using Docker Compose, 1-broker KRaft Kafka, and PostgreSQL (avoiding file locks with zero cloud bill). The **right** shows how every layer swaps cleanly later when scaling to billions of rows: Managed Kafka (MSK), `per_pair` sharded workers, Snowflake or BigQuery via dbt adapter swap, and Grafana.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Our Approach (`Left Green Card` — Boxes `4, 9, 11, 13`):** Combines single-node KRaft Kafka (`apache/kafka:3.8.0`, zero ZooKeeper), PostgreSQL (`16/18`), Docker Compose (`docker-compose.yml:1-109`), and Django into a reproducible zero-cost local stack. PostgreSQL provides true client-server concurrency so `consumer.py`, Airflow/`dbt`, and Django never hit single-writer file locks like DuckDB or SQLite (`README.md:139`).
+2. **Production Upgrade Path (`Right Amber Card` — `README.md:140, 155-156`):** Horizontally scale ingest threads via existing `WS_MODE=per_pair` (`ingestion/settings.py:28-32`), swap single-broker Kafka for Managed MSK / Confluent Cloud (`confluent-kafka`), swap `dbt-postgres` for `dbt-snowflake` or BigQuery at multi-billion-row OLAP scale, and wire Grafana to `/metrics/` + Slack/PagerDuty to `ALERT_WEBHOOK_URL`.
+3. **Bottom Trade-Off Takeaway:** Clean modular boundaries keep local onboarding zero-cost while preserving a direct cloud scale migration path.
 
 - **What we chose:** **PostgreSQL 16/18** as the central lakehouse store (`docker-compose.yml:18-34`, `dbt/profiles.yml:5-11`, `dashboard/config/settings.py:73-82`), paired with `DJANGO_DB_ENGINE=sqlite` strictly for fast CI tests (`dashboard/config/settings.py:65-71`).
 - **Why:**
@@ -52,7 +57,12 @@
 
 ![Decision 2 Kafka Delivery vs dbt Dedup](assets/diagrams/11b-alt-kafka-tx-vs-dbt-dedup.png)
 
-> **What this diagram is showing (simple story):** On the **left green path (what we built)**, fast truck drivers (`consumer.py`) dump every trade box straight onto the Bronze loading dock without pausing to check if a box arrived twice — then Silver SQL (`ROW_NUMBER`) quietly hides duplicates later. On the **right amber path (Flink / 2PC)**, drivers check every ID against a ledger *before* unloading, which keeps docks spotless but adds heavy machinery and slows down fast deliveries.
+> **Simple Explanation (Explain Like I'm 10):** Look at the **left green path** versus the **right amber path**. **On the left (our build)**, fast truck drivers (`consumer.py`) unload trade batches straight onto the Bronze loading dock without pausing to check if a duplicate arrived, trusting Silver SQL (`ROW_NUMBER`) to clean duplicates later. **On the right (alternative)**, heavy tools like Flink check every trade ID with two-phase commits before saving — needed for instant bank fraud alerts, yet slower and harder to maintain on one laptop.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Our Approach (`Left Green Card` — Boxes `3, 4, 5, 10`):** `ingestion/producer.py:58-66` enforces broker durability (`acks=all`, `retries=5`), `ingestion/consumer.py:18-37` executes fast append-only SQL `INSERT` batches (`CONSUMER_BATCH_SIZE`) into unconstrained `public.raw_trades`, and `dbt` Silver (`dbt/models/staging/stg_trades.sql:4-21`) resolves any at-least-once replays deterministically via `ROW_NUMBER() OVER (PARTITION BY trade_id ORDER BY ingested_at ASC) WHERE rn = 1`.
+2. **Alternative (`Right Amber Card` — Flink / 2PC Upserts):** Stateful JVM stream engines or row-by-row `ON CONFLICT DO NOTHING` upserts prevent duplicates before disk landing, at the cost of distributed checkpoint state management and reduced insert throughput under burst market ticks.
+3. **Bottom Trade-Off Takeaway:** Pairing fast append-only ingest with downstream SQL window deduplication guarantees exact analytics (`CORRECTIONS.md:132`) with minimal operational overhead.
 
 - **What we chose:**
   - Producer (`Box 3`) configures durability (`acks=all`, `retries=5`, `ingestion/settings.py:31-32`) plus thread-safe `SequenceTracker` gap warnings (`ingestion/producer.py:29-46`).
@@ -70,7 +80,12 @@
 
 ![Decision 1 ORM vs dbt SQL](assets/diagrams/11a-alt-orm-vs-dbt-sql.png)
 
-> **What this diagram is showing (simple story):** The **left green card** separates jobs cleanly so two chefs never bump elbows: **dbt** builds and indexes every warehouse table (`analytics.*`), while **Django** puts a `managed = False` *"Look, Don't Touch"* label on them and uses plain SQL (`repository.py`). The **right amber card** lets Django migrations alter analytics tables directly — which easily clashes whenever dbt rebuilds models.
+> **Simple Explanation (Explain Like I'm 10):** Compare the **left green card (what we chose)** against the **right amber card (alternative)**. On the **left**, **dbt** builds and indexes all analytical database tables (`analytics.*`), while **Django** puts a *'Look, Do Not Touch'* badge (`managed = False`) on them and runs clean raw SQL (`repository.py`). On the **right**, letting Django auto-migrations own analytics tables easily clashes whenever dbt rebuilds views and tables.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Our Approach (`Left Green Card` — Boxes `10, 11, 13`):** `dbt` exclusively manages DDL (`CREATE VIEW` / `CREATE TABLE`), `ROW_NUMBER()` deduplication, and `post_hook` index creation (`dbt/models/marts/fact_trades.sql:1-21`). Django declares `DimPair` and `FactTrade` with `managed = False` (`dashboard/lakehouse/models.py:4-50`) for safe Read-Only `/admin/` (`dashboard/lakehouse/admin.py:6-46`), while analytics queries run explicit parameterized SQL (`%s`) inside `dashboard/lakehouse/repository.py:19-339` guarded by `ALLOWED_COUNT_TABLES`.
+2. **Alternative (`Right Amber Card` — Pure Django ORM):** Letting `manage.py makemigrations` / `migrate` manage analytics DDL creates migration conflicts when `dbt run` replaces marts, and makes window deduplication, `DISTINCT ON`, and `array_agg` OHLC aggregations harder to express and tune than direct SQL.
+3. **Bottom Trade-Off Takeaway:** Isolating schema ownership inside dbt prevents migration collisions while keeping Django's read paths fast and SQL-injection safe.
 
 - **What we chose:**
   - Replaced the earlier Streamlit + SQLAlchemy design (`CORRECTIONS.md:23-64`) with **Django 6** (`requirements.txt`, `README.md:141`).

@@ -149,7 +149,7 @@
 ## Prioritized Remediation Roadmap (`Next 14 Days`)
 
 1. **Days 1–2 (Immediate Safety & Reliability):**
-   - Fail boot if `not DEBUG` uses default `SECRET_KEY` (`W2`); stop leaking `status.error` in non-debug HTML (`W3`); catch `KafkaError` inside `producer.py:on_message` (`W5`).
+   - Fail boot if `not DEBUG` uses default `SECRET_KEY` (`W2`); stop leaking `status.error` in non-debug HTML (`W3`); catch `KafkaError` inside `ingestion/producer.py:on_message` (`W5`).
    - Add API auth / rate-limit middleware for public `/api/*` & `/metrics/` (`W1`), plus Kafka Docker named volume (`W7`).
 2. **Days 3–7 (Financial & Pipeline Accuracy):**
    - Switch consumer to manual offset commit after DB batch `commit()` (`W6`).

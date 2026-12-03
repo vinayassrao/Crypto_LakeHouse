@@ -54,7 +54,11 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 
 ![HTTP vs WebSocket Comparison](assets/diagrams/concept-http-vs-websocket.png)
 
-> **What this diagram is saying (simple story):** Think of checking game scores two different ways. In the **top orange lane (HTTP)**, you call your friend every minute asking *"Anything new?"* and hang up each time — great for daily summary checks. In the **bottom green lane (WebSocket)**, you stay on one continuous speakerphone call (`producer.py` -> Coinbase), so Coinbase yells out every single trade the exact millisecond it happens without you dialing again.
+> **Simple Explanation (Explain Like I'm 10):** Think of checking live game scores two different ways. In the **top orange lane (HTTP Pull)**, you phone your friend every minute asking *'Anything new?'* and hang up each time — perfect for daily summaries or clicking a chart button (`1W`). In the **bottom green lane (WebSocket Push)**, you stay on one continuous speakerphone call (`producer.py` -> Coinbase), so Coinbase yells out every single trade the exact millisecond it occurs without dialing again.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Top Band — HTTP / REST Pull (`Airflow / Browser JS -> Coinbase REST / Django`):** Every request (`GET /candles` or `/api/live/?pair=BTC-USD`) opens/reuses an HTTP call, waits for one JSON payload, and finishes (`airflow/dags/daily_candles_dag.py:58-67`, `dashboard/lakehouse/views.py:376-451`). Great for periodic snapshots and user-triggered UI zoom actions.
+2. **Bottom Band — WebSocket `wss://` Persistent Push (`ingestion/producer.py -> Coinbase WS Feed`):** The client performs one HTTP upgrade handshake and sends a JSON subscription (`{"type": "subscribe", "channels": ["matches"], ...}`, `ingestion/producer.py:69-77`), then continuously receives sub-second match frames over the open bidirectional socket (`ingestion/producer.py:112-157`) without HTTP handshake overhead or polling rate limits.
 
 ### Prometheus Exposition Format (`/metrics/`)
 
@@ -82,7 +86,12 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 
 ![Kafka Decoupled Stream Buffer](assets/diagrams/concept-kafka-buffer.png)
 
-> **What this diagram is saying (simple story):** Imagine five stations along a candy-packing line. Instead of Coinbase throwing chocolates directly at the warehouse shelf (which drops pieces if the shelf cleaner pauses), **`producer.py` places every trade onto Kafka's moving storage belt (`trades.raw`)**, and **`consumer.py` picks them off in calm batches** into PostgreSQL — so even during traffic spikes or database restarts, nothing gets lost.
+> **Simple Explanation (Explain Like I'm 10):** Imagine five stations along a candy-packing conveyor line. Instead of Coinbase throwing chocolates straight onto a warehouse shelf (which drops pieces whenever the cleaner pauses), **`producer.py` places every trade onto Kafka's moving storage belt (`trades.raw`)**, and **`consumer.py` picks them off in calm batches** into PostgreSQL — so even during huge trade bursts or database restarts, zero ticks get lost.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Ingestion Producer (`Stations 1–2`: `Coinbase WS -> producer.py`):** Captures real-time `match` JSON frames, assigns thread-safe sequence checks (`SequenceTracker`), and publishes to Kafka with durability guarantees (`acks=all`, `retries=5`, `ingestion/settings.py:31-32`, `ingestion/producer.py:58-107`).
+2. **Shock Absorber Log (`Station 3`: Kafka Topic `trades.raw`):** Acts as a durable disk-backed commit log decoupling exchange burst velocity from Postgres disk latency (`docker-compose.yml:2-16`).
+3. **Batch Consumer & Warehouse (`Stations 4–5`: `consumer.py -> Postgres raw_trades`):** Group `trade-loader` tracks broker offsets and commits batched `INSERT` statements per `BATCH_COMMIT_SIZE` (`ingestion/consumer.py:60-101`), absorbing brief DB maintenance cleanly without back-pressuring Coinbase sockets.
 
 ### Sequence Numbers, Threads, Locks & Graceful Shutdown
 
@@ -114,7 +123,12 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 
 ![Database Composite B-Tree Index](assets/diagrams/concept-db-index.png)
 
-> **What this diagram is saying (simple story):** Picture looking up recent Bitcoin prices inside a 5-million-page ledger. Taking the **left orange path (Without Index)** means reading every single page from start to finish and sorting sticky notes in your lap (`O(N)` — slower every day). Taking the **right green path (Composite Index)** means jumping straight to the `"BTC-USD"` alphabet tab, which is already stacked newest-first (`DESC`), and lifting only the top 50 sheets cleanly in milliseconds.
+> **Simple Explanation (Explain Like I'm 10):** Picture finding the newest Bitcoin prices inside a 5-million-page ledger. Taking the **left orange path (Without Index)** means reading every single page from page `1` across all coins and sorting notes in your lap (`O(N)` — slower as history grows). Taking the **right green path (Composite Index)** lets you flip straight to the `'BTC-USD'` tab, which is already stacked newest-first (`DESC`), and lift only the top `50` lines in milliseconds.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Top Query Pattern:** Dashboard endpoints repeatedly execute `SELECT * FROM public.raw_trades WHERE product_id = 'BTC-USD' ORDER BY event_time DESC LIMIT 50` (and analogous `ORDER BY event_time DESC` slices on `fact_trades` and `agg_hourly_ohlc`).
+2. **Left Path — Without Index (Sequential Scan + Sort):** PostgreSQL scans every row across all `9` tracked pairs, filters non-`BTC-USD` rows in memory/disk, sorts qualifying timestamps descending, and truncates to `50` — scaling linearly `O(N)` with table growth.
+3. **Right Path — Composite B-Tree `(product_id, event_time DESC)`:** Built at ingestion DDL (`ingestion/consumer.py:29-30`, `airflow/dags/daily_candles_dag.py:35-36`) and via dbt `post_hook` (`dbt/models/marts/fact_trades.sql:3-5`, `dbt/models/marts/agg_hourly_ohlc.sql:3-5`). Postgres jumps `O(log N)` directly to the leading `BTC-USD` leaf tail already sorted newest-first and reads only `50` rows.
 
 ### ELT vs ETL & Medallion Architecture (Bronze / Silver / Gold)
 
@@ -128,7 +142,12 @@ Everything in **Crypto Market Data Lakehouse** rests on clear, practical buildin
 
 ![Bronze Silver Gold ELT Layers](assets/diagrams/concept-elt-layers.png)
 
-> **What this diagram is saying (simple story):** Follow one kitchen rule across three colored boxes from left to right: **1. Bronze (amber)** locks away every raw grocery receipt exactly as delivered so nothing is ever lost; **2. Silver (blue)** hangs clean virtual sunglasses over those receipts (`views` using zero extra disk) to hide duplicate slips and typos; and **3. Gold (green)** cooks pre-sorted summary scorecards (`dim_pair`, hourly candles, reconciliation) with fast indexes ready for charts.
+> **Simple Explanation (Explain Like I'm 10):** Follow one golden kitchen rule across the three colored cards from left to right: **1. Bronze (amber)** locks away every raw grocery receipt untouched so history can never be lost; **2. Silver (blue)** hangs virtual clean glasses over those receipts (`SQL views` using zero extra storage) to hide duplicate slips and invalid zeros; and **3. Gold (green)** cooks pre-sorted summary scorecards (`dim_pair`, hourly candles, reconciliation) with fast indexes ready for web charts.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Layer 1 — Bronze (`public.raw_trades`, `public.raw_candles`):** Stores exact unmodified payloads in append-only PostgreSQL tables (`dbt/models/staging/sources.yml:1-15`), guaranteeing replayability even if downstream business rules change.
+2. **Layer 2 — Silver (`analytics.stg_trades`, `stg_candles`):** Compiled by `dbt` as `materialized: view` (`dbt/dbt_project.yml:9-14`), applying `ROW_NUMBER()` partition deduplication (`ASC` on `trade_id`, `DESC` on daily candle revisions) and numeric sanity filters (`price > 0`, `size > 0`, `volume >= 0`) with zero duplicate disk storage.
+3. **Layer 3 — Gold (`dim_pair`, `fact_trades`, `agg_hourly_ohlc`, `agg_daily_volume`, `reconciliation`) & Why ELT Wins:** Materialized tables indexed via `post_hook` speed up Django APIs; per the bottom strip (`README.md:138`), fixing a bug in OHLC or reconciliation logic only requires editing SQL and re-running `dbt` without re-fetching external APIs.
 
 ### dbt (`source()`, `ref()`, Views vs Tables, Tests, Freshness & `post_hook`)
 

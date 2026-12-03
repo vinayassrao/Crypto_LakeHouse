@@ -19,11 +19,12 @@ flowchart LR
 
 ![System Context Diagram](assets/diagrams/01-system-context.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Think of the big green center card (`Boxes 3–13`) as a busy pizza kitchen, and the boxes on the left and right as everyone standing *outside* the counter. On the **left**, Coinbase delivers fresh ingredients every second (`1. WebSocket`) and daily price books (`2. REST`), while the developer turns on the stove (`CLI & Compose`) and a kitchen safety robot runs checks whenever recipes change (`GitHub CI`). On the **right**, hungry visitors look at the menu charts (`14. Browser UI`), an alarm bell rings if a stove breaks (`15. Alert Receiver`), and a health meter counts completed dishes (`15. Prometheus`).
+> **Simple Explanation (Explain Like I'm 10):** Think of the big green center card (`Boxes 3–13`) as a busy pizza kitchen, and every box on the left or right as people standing *outside* the counter. On the **left**, Coinbase delivers fresh ingredients every second (`1. WebSocket`) and daily price books (`2. REST`), a developer operates the kitchen (`CLI & Compose`), and a recipe inspector (`GitHub Actions CI`) checks code edits. On the **right**, visitors look at live charts (`14. Browser UI`), an emergency bell rings if anything breaks (`15. Alert Receiver`), and a health meter counts dishes (`15. Prometheus`).
 
-**How the pieces connect (`Boxes & Arrows`):**
-Inbound feeds enter via **Arrows `A`, `E`, `P`** (`Boxes 1–2`), browser pages and JSON APIs travel both ways across **Arrow `Q`** (`Box 14`), failure webhooks fire across **Arrows `R`/`S`**, and `/metrics/` polls occur over **Arrow `T`** (`Box 15`).
+**Detailed Explanation (Step-by-Step):**
+1. **Inbound External Market Feeds (`Boxes 1 & 2` -> Core Lakehouse):** `Box 1` (`Coinbase WebSocket`, `ingestion/settings.py:27`) pushes real-time `match` frames over **Arrow `A`**, while `Box 2` (`Coinbase REST APIs`) serves daily historical candles, live spot bid/ask fallback, and USD exchange rates over **Arrows `E` & `P`**.
+2. **Human Operator & Automation Boundaries (Bottom Left):** Developers launch host `.venv` ingestion workers and Compose services (`CLI & Compose`), while `GitHub Actions CI` (`.github/workflows/ci.yml:1-26`) runs `ruff check`, `6` mocked ingestion unit tests, and `10` SQLite Django tests on every push or PR.
+3. **Interactive Consumers & Observability (`Boxes 14 & 15`, Right):** Analysts interact bidirectionally over **Arrow `Q`** with Django (`:8000`) and Airflow (`:8080`). On task failure, Airflow fires sanitized webhooks over **Arrows `R`/`S`** (`airflow/dags/alerting.py:24-35`), while Prometheus scrapes `/metrics/` over **Arrow `T`** (`dashboard/lakehouse/views.py:454-459`).
 
 **Files each box maps to:**
 - **Crypto Market Data Lakehouse (`Boxes 3–13`):** `ingestion/`, `airflow/`, `dbt/`, `dashboard/`, `docker-compose.yml:1-109`
@@ -101,8 +102,14 @@ flowchart TB
 
 ![Approved Architecture Diagram](assets/diagrams/02-architecture-components.png)
 
-**What this diagram is showing (explain like I'm 10):**
-This is the full five-zone blueprint of the whole project from market feed to screen. At the **top**, Coinbase sends two feeds (`1` live ticker stream and `2` daily/FX prices). On the **left side (green Streaming track)**, `producer.py` (`3`) drops every live trade onto Kafka's shock-absorbing conveyor belt (`4`) so `consumer.py` (`5`) can load them calmly into PostgreSQL (`9`). On the **right side (Airflow Batch track)**, an alarm clock runs `daily_candles` (`6`) once a day, records progress in `airflow-db` (`7`), and nudges `dbt_transform` (`8`) to wash away duplicates (`10`), build fast summary tables (`11`), and check `13` data rules (`12`). At the **bottom**, Django (`13`) puts live ticks (`Arrow N`), clean history (`Arrow O`), or Coinbase spot backups (`Arrow P`) onto charts (`14`) while reporting errors and metrics (`15`).
+> **Simple Explanation (Explain Like I'm 10):** Read this blueprint from **top to bottom like a five-story factory**. **Floor 1 (top)** is Coinbase outside the building sending live trades (`1`) and daily price books (`2`). **Floor 2** splits the work into two teams: a **green non-stop conveyor belt (`3–5`)** catching live ticks every second, and an **Airflow scheduler office (`6–8`)** collecting nightly snapshots and triggering our cleaner robot. **Floor 3 (blue)** is the PostgreSQL storage vault (`9`) feeding Silver clean views (`10`), Gold summary tables (`11`), and `13` data quality inspectors (`12`). **Floor 4 (bottom)** is our Django storefront (`13`) painting interactive charts (`14`), ringing failure alarms, and sharing vitals with Prometheus (`15`).
+
+**Detailed Explanation (Step-by-Step):**
+1. **Zone 1 — External Sources (`Boxes 1–2`):** `Box 1` (`wss://ws-feed.exchange.coinbase.com`, `ingestion/settings.py:27`) streams continuous trades (`Arrow A`), while `Box 2` provides `/candles`, `/ticker`, and `/v2/exchange-rates` (`Arrows E, P`).
+2. **Zone 2a — Streaming Lane (`Boxes 3–5`):** `ingestion/producer.py:1-204` (`Box 3`) tracks per-pair sequence gaps with a thread lock and publishes to Kafka (`apache/kafka:3.8.0` KRaft `:9092`, `Box 4`, `Arrow B` with `acks=all`). `ingestion/consumer.py:1-105` (`Box 5`, group `trade-loader`) polls batches (`Arrow C`) and executes SQL `INSERT` batches (`Arrow D`).
+3. **Zone 2b — Batch Orchestration (`Boxes 6–8`):** `daily_candles` (`Box 6`, `airflow/dags/daily_candles_dag.py:1-115`) runs `@daily`, unpacks Coinbase arrays, loads `raw_candles` via `execute_values` (`Arrow F`), triggers `dbt_transform` (`Box 8`, `airflow/dags/dbt_run_dag.py:1-29`, `Arrow G`), and both persist scheduler metadata inside `airflow-db` (`Box 7`, `Arrows H, I`).
+4. **Zone 3 — Warehouse Medallion & Quality (`Boxes 9–12`):** Raw append-only Bronze tables (`Box 9`) feed Silver deduplication views (`Box 10`: `stg_trades` `ROW_NUMBER` ASC, `stg_candles` DESC, `Arrow K`), indexed Gold marts (`Box 11`: `dim_pair`, `fact_trades`, `agg_hourly_ohlc`, `agg_daily_volume`, `reconciliation`, `Arrow L`), and `13` schema/freshness gates (`Box 12`, `Arrow M`, `dbt/models/schema.yml:1-46`) triggered by `dbt run >> dbt test` (`Arrow J`).
+5. **Zone 4 — Web Serving & Observability (`Boxes 13–15`):** `Django + Gunicorn + WhiteNoise` (`Box 13`, `:8000`) queries Bronze (`Arrow N`, `<= 120s` live), Gold/Silver (`Arrow O`), and Coinbase Spot/FX (`Arrow P`) to power 4 Chart.js tabs + JSON APIs + read-only `/admin/` (`Box 14`, `Arrow Q`). Failures post JSON webhooks (`Arrows R, S`, `Box 15`), and Prometheus polls `/metrics/` (`Arrow T`).
 
 **Files each box maps to:**
 - **Box `1`:** `ingestion/settings.py:27`, `ingestion/producer.py:69-77`
@@ -125,7 +132,12 @@ This is the full five-zone blueprint of the whole project from market feed to sc
 
 ![6-Box Whiteboard View](assets/diagrams/whiteboard-6box.png)
 
-> **What the 6-box map is saying (simple story):** Instead of memorizing all `15` tiny pieces separately, group them into `6` big Lego blocks you can sketch in 60 seconds: **Coinbase outside feeds (`1–2`)** -> **Fast streaming conveyor (`3–5`)** + **Nightly batch scheduler (`6–8`)** -> **Warehouse vault & quality guards (`9–12`)** -> **Website charts (`13–14`)** + **Alarms & health gauges (`15`)**.
+> **Simple Explanation (Explain Like I'm 10):** Instead of trying to draw all `15` boxes under interview pressure, fold them into these `6` big Lego blocks you can sketch in 60 seconds: live coin ticks fly across the **top green stream belt (`3–5 -> 9–12`)**, daily candles + dbt triggers run through the **middle scheduler (`6–8`)**, cleaned metrics feed the **bottom Django & Chart.js storefront (`13–14`)** (using `<= 120s` Bronze `Arrow N` or `Spot REST Arrow P` for live ticks), and **Observability (`15`)** handles failure alerts and Prometheus `/metrics/`.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Ingestion Cluster (`Boxes 1–2 -> 3–5 & 6–8`):** Left-most Coinbase card splits live `matches` WebSocket (`Arrow A`) into `Kafka Stream Path (3–5: producer -> trades.raw -> consumer, SequenceTracker, acks=all, batched commits)` and daily `REST /candles` (`Arrow E`) into `Airflow Batch + dbt DAGs (6–8: daily_candles -> TriggerDagRunOperator -> dbt_transform)`.
+2. **Warehouse & ELT Cluster (`Boxes 9–12 -> Postgres + dbt ELT`):** Absorbs streaming raw trades (`Arrow D`) and daily candles (`Arrow F`), deduplicates via Silver views (`stg_* ROW_NUMBER`), materializes indexed Gold marts + `reconciliation` (`OK / DIVERGENT / NO_STREAM_DATA`), and runs `13 schema.yml` + SLA tests (`Arrow J`).
+3. **Serving & Observability Cluster (`Boxes 13–14 & 15`):** `Django + Gunicorn + Chart.js UI` reads Gold/Silver marts (`Arrow O`) for analytics, Bronze (`Arrow N`, `<= 120s`) or Coinbase Spot (`Arrow P`, `+ 300s FX cache`) for live cards, and exposes `4` tabs, `10` JSON APIs, `/admin/`, `/api/health/` (`200/503`), and `/metrics/` (`Arrow T`) while Airflow callbacks send failure JSON webhooks (`Arrows R, S`).
 
 ---
 
@@ -144,8 +156,12 @@ flowchart LR
 
 ![Folder and Module Map](assets/diagrams/03-folder-module-map.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Think of the left green card (`Crypto Lakehouse/`) as the main hallway of an office building holding shared house rules (`docker-compose.yml`, `requirements.txt`, `.env.example`), and each of the six cards on the right as one specialized department door: `ingestion/` runs the live radio listeners (`Boxes 3, 5`), `airflow/` runs the daily alarm clock (`Boxes 6, 8, 15`), `dbt/` runs the SQL cleaning kitchen (`Boxes 10–12`), `dashboard/` runs the public TV screens (`Boxes 13–14`), `.github/workflows/` runs the automatic test inspector, and `docs/` + `interview-guide/` holds the instruction manuals.
+> **Simple Explanation (Explain Like I'm 10):** Think of the left green card (`Crypto Lakehouse/`) as the front lobby of an office building holding the house rules (`docker-compose.yml`, `pyproject.toml`, `requirements.txt`, `.env.example`), and each of the six cards on the right as a dedicated department room: `ingestion/` runs the live radio listeners (`Boxes 3, 5`), `airflow/` runs the daily alarm clocks (`Boxes 6, 8, 15`), `dbt/` holds all SQL recipes (`Boxes 10–12`), `dashboard/` builds the web charts (`Boxes 13–14`), `.github/workflows/` runs automatic safety tests, and `docs/` + `interview-guide/` stores every guide and diagram.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Repo Root Configuration:** Root config binds services together—`docker-compose.yml:1-109` defines containers/profiles, `pyproject.toml:1-3` sets Ruff rules, `requirements.txt:1-10` pins runtime libraries, and `.env.example:1-15` documents all `15` environment keys.
+2. **Core Runtime Directories (`ingestion/`, `airflow/`, `dbt/`, `dashboard/`):** `ingestion/` implements host `.venv` Kafka workers and `6` unit tests (`ingestion/tests.py:1-100`); `airflow/` packages `airflow:2.9.0` + `dbt-postgres` alongside both DAGs and webhook alerting; `dbt/` defines `staging/` views, `sources.yml` freshness SLA, `marts/` with `post_hook` indexes, and `13` tests; `dashboard/` organizes Django SOLID layers (`views -> services -> repository / currency / market_feed`) plus Chart.js templates and Gunicorn Dockerfile.
+3. **CI & Documentation Boundaries (`.github/workflows/`, `docs/`, `interview-guide/`):** `.github/workflows/ci.yml:1-26` gates pushes/PRs using SQLite test mode, while `docs/` (`USER_GUIDE.md`) and `interview-guide/` organize setup instructions, architecture chapters, screenshots, diagrams, and PDF exports cleanly away from application runtime code.
 
 **Files each box maps to:**
 - **Repo Root:** `docker-compose.yml:1-109`, `pyproject.toml:1-3`, `requirements.txt:1-10`, `.env.example:1-15`
@@ -200,8 +216,12 @@ sequenceDiagram
 
 ![Live Stream Sequence Diagram](assets/diagrams/04a-seq-live-stream.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Read this left-to-right like a comic strip from step `1` down to step `11` showing how the **Live Stream** screen never freezes. **Steps `1–5`** show trades racing from Coinbase through Kafka into Postgres Bronze (`raw_trades`) all day long. **Steps `6–7`** happen every few seconds when your browser asks Django *"What is the newest Bitcoin price?"* Look at the two shaded decision boxes at the bottom: if a fresh trade arrived in Postgres within the last **2 minutes (`<= 120s`, green box `8`)**, Django hands back that real streamed data (`postgres_stream`). If our stream worker is paused (**orange box `9–11`**), Django calls Coinbase's public ticker backup (`Arrow P`) so your chart still moves smoothly.
+> **Simple Explanation (Explain Like I'm 10):** Read this comic strip from step `1` down to step `11` to see why the **Live Stream** chart never freezes. **Steps `1–5`** show trades racing non-stop from Coinbase through Kafka into Postgres Bronze (`raw_trades`). **Steps `6–7`** happen every few seconds when your browser asks Django *'What is the latest price?'* Look at the two shaded decision boxes: if a trade landed in the last **2 minutes (`<= 120s`, green box `8`)**, Django shows our own live stream (`postgres_stream`). If our worker is paused (**orange box `9–11`**), Django calls Coinbase's public spot ticker (`Arrow P`) so the line keeps moving!
+
+**Detailed Explanation (Step-by-Step):**
+1. **Continuous Streaming Loop (Steps `1–5`):** Coinbase WS emits a `match` JSON frame (`Arrow A`); `producer.py` calls `SequenceTracker.observe()` under a mutex lock to log sequence gaps (`ingestion/producer.py:29-46`) and publishes to `trades.raw` with `acks=all` (`Arrow B`); `consumer.py` polls group `trade-loader` (`Arrow C`) and commits batches into `public.raw_trades` (`Arrow D`, `ingestion/consumer.py:89-99`).
+2. **UI Polling Request & Bronze Check (Steps `6–7`):** `dashboard/lakehouse/templates/lakehouse/live.html:152-221` uses `AbortController` polling (`2s/5s/10s`) across **Arrow `Q`** to hit `/api/live/?pair=BTC-USD&source=auto` (`dashboard/lakehouse/views.py:437-451`). `services.get_live_stream_snapshot` queries the newest `60` rows via **Arrow `N`** (`dashboard/lakehouse/repository.py:260-278`).
+3. **120-Second Hybrid Freshness Branch (Steps `8–11`):** In `_resolve_latest_tick` (`dashboard/lakehouse/services.py:328-363`), if newest `event_time` age is `<= 120s` (when `source=auto`), Django returns real sub-second DB ticks labeled `source = "postgres_stream"` (Step `8`). When stream age exceeds `120s` or `source=coinbase`, Django calls `market_feed.fetch_coinbase_ticker` over **Arrow `P`** (`GET /products/BTC-USD/ticker`, Steps `9–10`) and returns `source = "coinbase_ticker"` (Step `11`, or `postgres_cached` if REST fails).
 
 **Files each participant maps to:**
 - **`1. Coinbase WS / 2. Spot REST`:** `ingestion/settings.py:27`, `dashboard/lakehouse/market_feed.py:16`
@@ -245,8 +265,12 @@ sequenceDiagram
 
 ![Analytics AJAX Zoom Sequence Diagram](assets/diagrams/04b-seq-analytics-ajax.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Follow steps `1` through `11` from top to bottom to see why clicking **`1W`** swaps your chart almost instantly without flashing a white screen. When you click `1W` (`1`), JavaScript sends a tiny background note (`2`) instead of reloading the whole site. Django cleans your inputs (`3`), checks a **5-minute currency exchange-rate sticky note** (`4–5`, fetching fresh rates over **Arrow `P`** only if stale), picks the last 7 daily candles from Postgres (`6–7`), flips and converts USD prices into Rupees (`8`), and mails the JSON back (`9`) so Chart.js redraws just the candlesticks and updates the browser URL silently (`10–11`).
+> **Simple Explanation (Explain Like I'm 10):** Think of ordering a currency change at a restaurant without standing up from your table. When you tap **`1W`** (`1`), JavaScript sends a silent background runner (`2`) instead of reloading the whole screen. Django checks a **5-minute currency exchange-rate sticky note** (`4–5`, calling Coinbase only if expired), pulls the last `7` cleaned daily candles (`6–7`), reverses them into calendar order + multiplies USD prices into Rupees (`8`), and mails JSON back (`9`) so Chart.js updates just the candlestick chart and browser URL silently (`10–11`).
+
+**Detailed Explanation (Step-by-Step):**
+1. **Button Event & Async Fetch (Steps `1–3`):** Clicking `1W` (`data-days="7"`) inside `dashboard/lakehouse/templates/lakehouse/analytics.html:261-272` invokes `refreshCandlesCard(7)`, firing `GET /api/candles/?pair=BTC-USD&days=7&currency=INR` over **Arrow `Q`** without page reload. `views.candles_api` (`dashboard/lakehouse/views.py:376-390`) validates `pair` and clamps `days` (`1..365`) via `_parse_int_param`.
+2. **Thread-Safe 300s FX Lookup & Silver Query (Steps `4–7`):** `currency.get_fx_rates()` (`dashboard/lakehouse/currency.py:115-144`) checks cached rates under `_FX_LOCK` (`_FX_TTL_SECONDS = 300`); on cache expiry, it performs `requests.get("/v2/exchange-rates?currency=USD")` **outside `_FX_LOCK`** (**Arrow `P`**, Steps `4–5`). Next, `repository.get_candle_rows()` (`dashboard/lakehouse/repository.py:138-154`) queries `analytics.stg_candles` (**Box `10`**) using parameterized `ORDER BY day DESC LIMIT %s` (Steps `6–7`).
+3. **Transform, Return & Canvas Redraw (Steps `8–11`):** `services.get_historical_candles()` (`dashboard/lakehouse/services.py:145-161`) reverses rows chronologically and converts OHLC + volume via `(amt / from_rate) * to_rate` before returning JSON `200 OK` (`Steps 8–9`). Client JS computes `8%` wick headroom (`computeCandleBounds(0.08)`), calls `candleChart.update()`, clips high/low wicks via `wickPlugin` (`dashboard/lakehouse/templates/lakehouse/analytics.html:116-143`), and updates `?zoom=1W` via `history.replaceState()` (`Steps 10–11`).
 
 **Files each participant maps to:**
 - **`14. Browser UI`:** `dashboard/lakehouse/templates/lakehouse/analytics.html:103-143`, `dashboard/lakehouse/templates/lakehouse/analytics.html:213-272`
@@ -285,8 +309,12 @@ sequenceDiagram
 
 ![Batch Airflow dbt Sequence Diagram](assets/diagrams/04c-seq-batch-airflow-dbt.png)
 
-**What this diagram is showing (explain like I'm 10):**
-This sequence tells the story of the **nightly automatic robot shift** from step `1` to `10`. Once a day at midnight, Airflow's `daily_candles` robot downloads Coinbase's official 24-hour candles (`1–2`), saves them into Postgres (`3`), checks off its chore list in `airflow-db` (`4`), and rings a handoff bell (`5`, `TriggerDagRunOperator`) telling `dbt_transform` to start (`6–8`) — cleaning tables (`dbt run`), running `13` data tests (`dbt test`), and logging done. If anything breaks along the way (bottom orange box `9–10`), either robot sends an emergency JSON alert webhook to `ALERT_WEBHOOK_URL` (**Box `15`**).
+> **Simple Explanation (Explain Like I'm 10):** This sequence tells the story of the **nightly robot shift** from step `1` to `10`. Once a day at midnight, Airflow's `daily_candles` robot downloads Coinbase's official 24-hour candles (`1–2`), loads them into Postgres (`3`), logs completion in `airflow-db` (`4`), and rings a handoff bell (`5`) telling `dbt_transform` to wake up (`6–8`) — clean the SQL tables (`dbt run`), run `13` safety tests (`dbt test`), and save its log. If anything breaks along the way (bottom orange box `9–10`), either robot sends an emergency alert message to `ALERT_WEBHOOK_URL` (`Box 15`).
+
+**Detailed Explanation (Step-by-Step):**
+1. **Scheduled Daily Candle Pull (Steps `1–4`):** `daily_candles` (`@daily`, unpaused via `is_paused_upon_creation=False`, `airflow/dags/daily_candles_dag.py:58-115`) requests `GET /products/{pair}/candles?granularity=86400` from Coinbase REST (**Arrow `E`**, Steps `1–2`), unpacks `[ts, low, high, open, close, vol]` tuples, and bulk-inserts rows into `public.raw_candles` using `psycopg2.extras.execute_values` (**Arrow `F`**, Step `3`), recording task state inside `airflow-db` (**Arrow `H`**, Step `4`).
+2. **DAG Chaining & Warehouse ELT (Steps `5–8`):** Upstream task completion immediately triggers `dbt_transform` (`Box 8`) via `TriggerDagRunOperator` (**Arrow `G`**, Step `5`, `airflow/dags/dbt_run_dag.py:8-29`). The custom `airflow:2.9.0` + `dbt-postgres` container executes `dbt run --profiles-dir .` (`Arrows J/K/L`, Step `6`) followed by `dbt test --profiles-dir .` across all `13` schema assertions (`Arrows J/M`, Step `7`), recording logs in `airflow-db` (**Arrow `I`**, Step `8`).
+3. **Failure Alerting (`OPT` Box, Steps `9–10`):** Both DAGs wire `on_failure_callback = notify_failure` (`airflow/dags/alerting.py:9-35`). When `ALERT_WEBHOOK_URL` is set and any task raises an error, Airflow posts sanitized JSON (exception type name only, zero secrets) to **Box `15`** over **Arrows `R` & `S`**.
 
 **Files each participant maps to:**
 - **`2. Coinbase REST`:** `airflow/dags/daily_candles_dag.py:60`
@@ -316,8 +344,13 @@ flowchart LR
 
 ![Data Flow Diagram](assets/diagrams/05-data-flow.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Watch raw market data grow cleaner from left to right like turning muddy river water into bottled drinking water. Coinbase drops raw facts (`Boxes 1–2`) into **Bronze (`9`)** untouched. Next, **Silver (`10`)** filters out duplicate messages and invalid zeros without making extra disk copies. Then **Gold (`11`)** packs fast summary tables checked by `13` automated tests (**`12`**). Notice the two lower paths into **Serving (`13–15`)**: **Arrow `N`** takes an express shortcut straight from Bronze when you want fresh sub-second ticks, while **Arrow `O`** carries clean Gold history tables to charts and `/admin/`.
+> **Simple Explanation (Explain Like I'm 10):** Watch market data get cleaner from left to right like filtering river water into labeled drinking bottles. Coinbase pours raw facts (`Boxes 1–2`) into **Bronze (`9`)** without deleting anything. **Silver (`10`)** filters duplicates and zeros cleanly with zero extra disk copies. **Gold (`11`)** packs fast summary tables verified by `13` tests (`12`). Look at the **bottom path (`Boxes 13–15`)**: **Arrow `N`** is an express shortcut straight from Bronze for fresh sub-second live prices, while **Arrow `O`** serves polished Gold charts and Admin views.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Bronze Landing (`Box 9` -> `Arrows A–F`):** Live WebSocket matches (`Arrows A–D`) and `@daily` REST candles (`Arrows E–F`) land append-only in `public.raw_trades` and `public.raw_candles` with composite `(product_id, time DESC)` indexes (`ingestion/consumer.py:18-37`, `airflow/dags/daily_candles_dag.py:25-44`). Unconstrained DDL avoids `UNIQUE` index lock stalls during ingest spikes.
+2. **Silver Cleaning Views (`Box 10` -> `Arrow K`):** dbt materializes `analytics.stg_trades` (`ROW_NUMBER()` partition by `trade_id` ascending `ingested_at`, `price > 0 AND size > 0`) and `analytics.stg_candles` (descending `ingested_at`, `volume >= 0`) as zero-storage SQL views, paired with `sources.yml` freshness SLA thresholds (`24h/48h` warn, `168h` error).
+3. **Gold Marts & Tests (`Boxes 11–12` -> `Arrows L–M`):** `dbt` builds `dim_pair`, `fact_trades`, `agg_hourly_ohlc`, `agg_daily_volume`, and `reconciliation` with `post_hook` DESC indexes, then enforces `13` `unique`, `not_null`, and `accepted_values` tests (`dbt/models/schema.yml:1-46`).
+4. **Dual Serving Bypass (`Boxes 13–15` -> `Arrows N & O`):** Django queries Gold marts (`Arrow O`) plus Silver `stg_candles` for analytics/reconciliation/`/admin/`/`/metrics/`, while bypassing Gold/Silver to read `public.raw_trades` directly (`Arrow N`, `dashboard/lakehouse/repository.py:260-278`) whenever live ticks are `<= 120s` fresh.
 
 **Files each box maps to:**
 - **Bronze `Box 9`:** `ingestion/consumer.py:18-37`, `airflow/dags/daily_candles_dag.py:25-44`
@@ -330,7 +363,12 @@ Watch raw market data grow cleaner from left to right like turning muddy river w
 
 ![Medallion Data Flow Sheet](assets/diagrams/whiteboard-medallion.png)
 
-> **What the Medallion card visual is saying (simple story):** Each vertical card shows what sits inside each folder: **Left (Bronze)** stores untouched raw deliveries + fast timestamps; **Middle (Silver)** picks one winner per ID (`ROW_NUMBER`) and filters bad values; **Right (Gold)** organizes clean lookup tables (`dim_pair`), hourly/daily totals, and an audit table (`reconciliation`) guarded by `13` quality checks.
+> **Simple Explanation (Explain Like I'm 10):** Think of organizing school photos across three colored folders from left to right: **1. Bronze (left amber card)** keeps every raw unedited print safely—even duplicates; **2. Silver (middle blue card)** acts like a smart magnifying glass that hides duplicate prints and smudges without touching the originals; and **3. Gold (right green card)** publishes finished photo albums (`fact_trades`, `agg_hourly_ohlc`), daily totals, and an audit report card (`reconciliation`) verified by `13` automatic tests.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Left Card — Bronze (`Box 9: public.*`):** Append-only `public.raw_trades` (from `consumer.py`, no `UNIQUE` locks, indexed `(product_id, event_time DESC)`) and `public.raw_candles` (from `daily_candles_dag.py` via `execute_values`, indexed `(product_id, candle_time DESC)`), also directly queried by **Arrow `N`** for `<= 120s` live stream points.
+2. **Middle Card — Silver Views (`Box 10: analytics.*`, `Arrow K`):** Zero-disk `+materialized: view` SQL transforms: `stg_trades` (`ROW_NUMBER() PARTITION BY trade_id ORDER BY ingested_at ASC`, `price > 0 AND size > 0`) and `stg_candles` (`ORDER BY ingested_at DESC` latest candle wins, `volume >= 0` — queried directly by Django candle APIs), guarded by `sources.yml` SLA thresholds (`24h/48h` warn, `168h` error).
+3. **Right Card — Gold + Quality Tests (`Boxes 11–12`, `Arrows L + M`):** Materialized tables `dim_pair`, `agg_daily_volume`, `fact_trades`, `agg_hourly_ohlc` (using `post_hook` composite DESC indexes + `array_agg(price ORDER BY event_time)[1]` open/close), and `reconciliation` (`official LEFT JOIN my_daily` with `NULLIF` guard emitting `NO_STREAM_DATA | DIVERGENT | OK`), validated by `13` `unique`, `not_null`, and `accepted_values` tests.
 
 ---
 
@@ -412,8 +450,12 @@ erDiagram
 
 ![Database ER Diagram](assets/diagrams/06-database-er.png)
 
-**What this diagram is showing (explain like I'm 10):**
-This blueprint shows all `7` main database notebooks and which columns live inside each one. **Along the top**, `RAW_TRADES` and `RAW_CANDLES` hold raw incoming deliveries with no strict lock rules so bursts never error out, alongside `DIM_PAIR` (our master catalog splitting `BTC-USD` into base `BTC` and quote `USD`). **Along the bottom**, arrows show how dbt turns those raw notes into `4` clean summary notebooks: hourly price bars (`AGG_HOURLY_OHLC`), daily volume totals (`AGG_DAILY_VOLUME`), deduplicated individual trades (`FACT_TRADES`), and an honesty scorecard (`RECONCILIATION`) comparing our volume against Coinbase's official numbers.
+> **Simple Explanation (Explain Like I'm 10):** This blueprint shows all `7` main database notebooks and every column stored inside them. **Along the top**, `RAW_TRADES` and `RAW_CANDLES` act as unlocked receiving logs storing raw arrivals, while `DIM_PAIR` is the master dictionary splitting coin names like `BTC-USD` into base (`BTC`) and quote (`USD`). **Along the bottom**, arrows show how dbt shapes those raw notes into `4` organized notebooks: hourly price bars (`AGG_HOURLY_OHLC`), daily totals (`AGG_DAILY_VOLUME`), deduplicated single trades (`FACT_TRADES`), and an honesty scorecard (`RECONCILIATION`).
+
+**Detailed Explanation (Step-by-Step):**
+1. **Top Receiving Layer (`RAW_TRADES`, `RAW_CANDLES`, `DIM_PAIR`):** `public.raw_trades` stores raw `trade_id`, `sequence`, `product_id`, `side`, `size`, `price`, `event_time`, `ingested_at` (`ingestion/consumer.py:18-31`); `public.raw_candles` stores official Coinbase snapshots (`airflow/dags/daily_candles_dag.py:25-38`). `analytics.dim_pair` (`dbt/models/marts/dim_pair.sql:1-10`) unions distinct pairs across both feeds and enforces `product_id` `PK` semantics via `dbt` tests.
+2. **Gold Fact & Rollup Marts (`FACT_TRADES`, `AGG_HOURLY_OHLC`, `AGG_DAILY_VOLUME`):** Via `stg_trades` deduplication, `FACT_TRADES` (`trade_id` PK) enriches trades with `base_currency`, `quote_currency`, and `notional_value`; `AGG_HOURLY_OHLC` (`dbt/models/marts/agg_hourly_ohlc.sql:1-21`) truncates timestamps to hour buckets and uses ordered `array_agg(price ORDER BY event_time)[1]` for exact open/close; `AGG_DAILY_VOLUME` aggregates daily volumes and trade counts.
+3. **Volume Integrity Mart (`RECONCILIATION`):** Left-joins official daily volume from `stg_candles` against streamed `AGG_DAILY_VOLUME` (`dbt/models/marts/reconciliation.sql:1-35`), computing `volume_gap` and emitting `status` (`NO_STREAM_DATA`, `DIVERGENT`, or `OK`). Note: foreign keys are validated logically by the `13` tests in `dbt/models/schema.yml:1-46` rather than Postgres FK locks.
 
 **Files each entity maps to:**
 - `RAW_TRADES`: `ingestion/consumer.py:18-31`
@@ -444,8 +486,16 @@ flowchart TB
 
 ![UI Component Tree](assets/diagrams/07-ui-component-tree.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Picture the **top orange URL box** as the web address bar remembering which coin (`BTC-USD`) and currency (`USD` or `INR`) you picked. Right underneath sits **`base.html`** (the shared top menu frame and filter bar inherited by every tab). Branching across the bottom are the **4 website screens** plugged into that same frame: **Tab 1 (`overview.html`)** shows the home summary & sparklines, **Tab 2 (`live.html`)** streams live ticking prices, **Tab 3 (`analytics.html`)** draws zoomable candlesticks with high-low wicks, and **Tab 4 (`pipeline.html`)** shows database row health & audit results.
+> **Simple Explanation (Explain Like I'm 10):** Picture the **top orange URL bar box** as your web browser's address memory keeping track of which coin (`BTC-USD`), quote filter, and currency (`USD`/`INR`) you selected. Right underneath sits **`base.html`** — the shared picture frame holding the navigation bar, filters, and green `LIVE` badge across every screen. Branching across the bottom are the **4 web pages** plugged inside that frame (`Overview`, `Live Stream`, `Analytics & OHLC`, and `Pipeline & QA`), each updating its own charts smoothly via JavaScript.
+
+**Detailed Explanation (Step-by-Step):**
+1. **URL State Synchronization (`dashboard/lakehouse/templates/lakehouse/base.html:285-351`, `dashboard/lakehouse/views.py:74-108`):** Global filters (`pair`, `quote`, `currency`) and chart view state (`zoom`, `perf_days`) live in URL query parameters synced via GET form submission and `history.replaceState()`, preserving context cleanly across tab switches.
+2. **Shared Shell (`base.html`):** `_base_context` builds navbar selectors and pair metadata gracefully even during database outages (`dashboard/lakehouse/templates/lakehouse/base.html:340-345` alert banner), ensuring navigation remains responsive (`HTTP 200`).
+3. **Four Specialized Tab Templates (`Box 14`):**
+   - `overview.html` (`/`): 3-second live hero ticker via `AbortController` + `/api/live/`, `ovHeroChart` multi-pair comparison curve, `14d` mini table sparklines, and QA status snapshot.
+   - `live.html` (`/live/`): Selectable `2s/5s/10s` polling chart, `Auto` vs `Coinbase Spot` source toggle, pause button, and recent raw trade table.
+   - `analytics.html` (`/analytics/`): Historical candlestick + volume chart with custom `wickPlugin` high-low rendering (`1W/1M/1Y/ALL/Hourly` AJAX zoom via `/api/candles/` & `/api/ohlc/`), normalized `perfChart`, and `ingestCompareChart`.
+   - `pipeline.html` (`/pipeline/`): `4` warehouse KPI count cards, reconciliation audit table, clickable JSON API links, Prometheus `/metrics/`, and Read-Only `/admin/` links (`DimPairAdmin` & `FactTradeAdmin`).
 
 **Files each box maps to:**
 - **Browser URL State & Shell `base.html`:** `dashboard/lakehouse/templates/lakehouse/base.html:285-351`, `dashboard/lakehouse/views.py:74-108`
@@ -482,8 +532,17 @@ stateDiagram-v2
 
 ![State Transitions Diagram](assets/diagrams/08-state-transitions.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Think of the **left side** as an honesty traffic light for each day's trading data (`Box 11`): a day starts gray as **`NO_STREAM_DATA`** when we only have Coinbase's official summary, turns orange **`DIVERGENT`** if our live stream missed more than half of the day's trades, and turns green **`OK`** once our captured stream matches closely (`<= 50%` gap). Think of the **right side** as a graceful backup ladder (`Box 13`): the Live card first reads **`postgres_stream`** (`<= 120s` fresh), steps down to **`coinbase_ticker`** if our worker paused, drops safely to **`postgres_cached`** if Coinbase HTTP is offline, or shows **`unavailable`** cleanly without ever crashing the screen.
+> **Simple Explanation (Explain Like I'm 10):** Look at two separate traffic-light ladders side by side. **On the left (`Box 11 Reconciliation`)**, each day's audit badge starts blank/gray (`NO_STREAM_DATA`) when only Coinbase's summary exists, turns orange (`DIVERGENT`) if our live stream missed over half of the day's trades, and turns green (`OK`) once our live stream aligns within `50%`. **On the right (`Box 13 Live Stream`)**, our UI climbs down a graceful backup ladder: prefer local `postgres_stream` (`<= 120s` fresh), switch to `coinbase_ticker` if our worker stopped, fall back to `postgres_cached` if Wi-Fi fails, or show `unavailable` without crashing.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Reconciliation Audit State Machine (Left Panel — `dbt/models/marts/reconciliation.sql:26-31`, `dashboard/lakehouse/services.py:131-142`):**
+   - Initial state `NO_STREAM_DATA`: When `my_volume IS NULL` (historical days before stream capture began), daily official candles render normally without flagging a false failure.
+   - Transition to `DIVERGENT`: Once streamed trades land and `dbt run` executes, any day where `volume_gap` exceeds `50%` relative to `official_volume` marks `DIVERGENT`.
+   - Transition to `OK`: Days with continuous 24-hour UTC streaming capture within `<= 50%` divergence automatically qualify as `OK`.
+2. **Hybrid Live Source State Machine (Right Panel — `dashboard/lakehouse/services.py:280-395`, `dashboard/lakehouse/views.py:111-121`):**
+   - Initial `postgres_stream`: Selected when `source=auto` and newest `public.raw_trades` row age is `<= 120` seconds.
+   - Failover to `coinbase_ticker`: Triggered when DB stream age exceeds `120s` or explicit `source=coinbase` is chosen, fetching `Arrow P` (`/products/{pair}/ticker`).
+   - Degraded Fallback (`postgres_cached` -> `unavailable`): If external Coinbase HTTP raises an error/timeout, `_resolve_latest_tick` returns older saved DB ticks (`postgres_cached`) or `unavailable` with clean UI status rather than `HTTP 500`.
 
 **Files each state machine maps to:**
 - **Reconciliation Statuses:** `dbt/models/marts/reconciliation.sql:26-31`, `dashboard/lakehouse/services.py:131-142`
@@ -525,8 +584,12 @@ flowchart TB
 
 ![Deployment and Infrastructure Diagram](assets/diagrams/09-deployment-infra.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Look at the **two big neighborhoods side by side**: **Left (green Host OS)** holds programs running directly on your computer (`producer.py`, `consumer.py`, and your local `PostgreSQL 18` database on port `5432`). **Right (amber Docker Compose Network)** holds isolated mini-boxes running inside Docker (`kafka` on `:9092`, `airflow` + `airflow-db` on `:8080`, and the optional `dashboard` web server on `:8000`). The colored bridges in the middle show how they talk without bumping into port conflicts: host workers dial **`localhost`**, while Docker containers cross a special bridge called **`host.docker.internal:5432`** (or spin up the dashed fallback `warehouse` box on fresh machines).
+> **Simple Explanation (Explain Like I'm 10):** Look at the **two neighborhoods side by side**: **Left (green Host OS)** holds Python workers (`producer.py`, `consumer.py`) and your main PostgreSQL database running right on your computer. **Right (amber Docker Compose)** holds containerized services (`kafka` broker, `airflow` + `airflow-db`, and optional `dashboard` web server + fallback `warehouse` box). The arrows across the middle explain the addresses they use to talk: programs on your laptop dial **`localhost`**, while containers inside Docker cross a special network bridge called **`host.docker.internal:5432`** to reach your computer's database.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Host OS Boundary (Left — `.env.example:1-15`, `ingestion/settings.py:6-33`):** `producer.py` (`Box 3`) and `consumer.py` (`Box 5`) run inside the host `.venv` Python runtime, connecting to Kafka on `localhost:9092` and PostgreSQL `18` (`Box 9`, `warehouse` DB) on `localhost:5432`.
+2. **Docker Compose Network (Right — `docker-compose.yml:1-109`):** Always-on services include `kafka` (`apache/kafka:3.8.0` KRaft mode `:9092`, zero ZooKeeper, `Box 4`), `airflow-db` (`postgres:16` with named volume `airflow_db_data`, `Box 7`), and custom `airflow` (`:8080`, binding `./airflow/dags` and `./dbt`, `Boxes 6 & 8`).
+3. **Optional Compose Profiles & Cross-Boundary Bridge:** `--profile web` starts containerized Gunicorn + WhiteNoise `dashboard` (`Box 13`, `:8000`); `--profile docker-postgres` launches a containerized `warehouse` DB (`warehouse_data` volume) for fresh machines without local PostgreSQL. Both `airflow` and `dashboard` containers connect to host Postgres via `host.docker.internal:5432`.
 
 **Files each box maps to:**
 - **Host `.env` & Workers (`3`, `5`):** `.env.example:1-15`, `ingestion/settings.py:6-33`, `ingestion/db.py:10-18`
@@ -555,8 +618,12 @@ flowchart LR
 
 ![CI/CD Pipeline Diagram](assets/diagrams/10-ci-cd-pipeline.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Follow the `6` checkpoints left-to-right on the top row then left-to-right on the bottom row like an obstacle course before code goes live. **Steps `1–3`** trigger automatically when you push to GitHub: spin up Python `3.12`, install packages, and let `ruff` check code neatness. **Steps `4–5`** run `6` ingestion tests and `10` Django website tests using a lightweight SQLite mock database so tests stay super fast. Finally, **Step `6` (`Box 12`)** builds the Airflow/Django Docker boxes and runs `13` `dbt test` assertions against the real Postgres warehouse to prove real data matches rules.
+> **Simple Explanation (Explain Like I'm 10):** Follow the `6` checkpoints from top-left to bottom-right like a safety obstacle course before code changes go live. **Steps `1–3`** happen automatically on GitHub: spin up Python `3.12`, install dependencies, and run `ruff` to check code style. **Steps `4–5`** run `6` ingestion tests and `10` Django website tests against an instant mock SQLite database so feedback takes seconds. Finally, **Step `6` (`Box 12`)** builds the Airflow and Django Docker containers and runs `13` `dbt test` quality checks against the real PostgreSQL warehouse.
+
+**Detailed Explanation (Step-by-Step):**
+1. **GitHub Trigger & Runtime Setup (Steps `1–2` — `.github/workflows/ci.yml:1-26`):** Any `push` or `pull_request` on `main` launches `ubuntu-latest` with Python `3.12` and installs pinned versions from `requirements.txt:1-10`.
+2. **Static Style & Automated Mocked Suites (Steps `3–5`):** `ruff check` enforces code cleanliness and `isort` import rules defined in `pyproject.toml:1-3`. Next, `python -m unittest ingestion.tests` (`1-100`) verifies pair parsing, `SequenceTracker`, `parse_trade_record`, and webhook payload formatting (`6` tests), followed by `DJANGO_DB_ENGINE=sqlite python dashboard/manage.py test lakehouse` (`10` view/API/FX/`/metrics/`/`503` tests in `dashboard/lakehouse/tests.py:1-422`).
+3. **Container Build & Runtime Warehouse Gate (Step `6`, `Box 12`):** Docker images compile `airflow/Dockerfile:1-3` (`airflow:2.9.0` + `dbt-postgres`) and `dashboard/Dockerfile:1-18` (running `collectstatic` for WhiteNoise), while live warehouse integrity is verified via `dbt test --profiles-dir .` (`13` assertions in `dbt/models/schema.yml:1-46`).
 
 **Files each step maps to:**
 - **GitHub Actions Workflow:** `.github/workflows/ci.yml:1-26`
@@ -592,8 +659,12 @@ flowchart TB
 
 ![Decision 1 ORM vs dbt SQL](assets/diagrams/11a-alt-orm-vs-dbt-sql.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Compare the **left green card (what we chose)** against the **right amber card (alternative)**: **left** gives **dbt** full control over building and indexing analytical tables (`analytics.*`), while Django sticks a *"Read-Only / Look Don't Touch"* badge (`managed = False`) on them and runs clean parameterized SQL in `repository.py`. Letting Django's auto-migrator own warehouse tables (**right**) easily collides whenever dbt rebuilds views and marts.
+> **Simple Explanation (Explain Like I'm 10):** Compare the **left green card (what we chose)** against the **right amber card (alternative)**. On the **left**, **dbt** builds and indexes all analytical database tables (`analytics.*`), while **Django** puts a *'Look, Do Not Touch'* badge (`managed = False`) on them and runs clean raw SQL (`repository.py`). On the **right**, letting Django auto-migrations own analytics tables easily clashes whenever dbt rebuilds views and tables.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Our Approach (`Left Green Card` — Boxes `10, 11, 13`):** `dbt` exclusively manages DDL (`CREATE VIEW` / `CREATE TABLE`), `ROW_NUMBER()` deduplication, and `post_hook` index creation (`dbt/models/marts/fact_trades.sql:1-21`). Django declares `DimPair` and `FactTrade` with `managed = False` (`dashboard/lakehouse/models.py:4-50`) for safe Read-Only `/admin/` (`dashboard/lakehouse/admin.py:6-46`), while analytics queries run explicit parameterized SQL (`%s`) inside `dashboard/lakehouse/repository.py:19-339` guarded by `ALLOWED_COUNT_TABLES`.
+2. **Alternative (`Right Amber Card` — Pure Django ORM):** Letting `manage.py makemigrations` / `migrate` manage analytics DDL creates migration conflicts when `dbt run` replaces marts, and makes window deduplication, `DISTINCT ON`, and `array_agg` OHLC aggregations harder to express and tune than direct SQL.
+3. **Bottom Trade-Off Takeaway:** Isolating schema ownership inside dbt prevents migration collisions while keeping Django's read paths fast and SQL-injection safe.
 
 **Files mapped to:** `dbt/models/marts/fact_trades.sql:1-21`, `dashboard/lakehouse/models.py:4-50`, `dashboard/lakehouse/repository.py:19-339`, `dashboard/lakehouse/admin.py:6-46`
 
@@ -619,8 +690,12 @@ flowchart TB
 
 ![Decision 2 Kafka Delivery vs dbt Dedup](assets/diagrams/11b-alt-kafka-tx-vs-dbt-dedup.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Look at the **left green path** versus the **right amber path**: **left** lets our Kafka consumer unload batches into Bronze Postgres fast without stopping to check locks on every single trade ID, counting on dbt's Silver `stg_trades` (`ROW_NUMBER`) view to sweep away rare duplicates later. The **right alternative** uses heavy engines like Flink + two-phase commits to block duplicates at the door — safer for instant sub-second banking fraud, yet slower and harder to run on one laptop.
+> **Simple Explanation (Explain Like I'm 10):** Look at the **left green path** versus the **right amber path**. **On the left (our build)**, fast truck drivers (`consumer.py`) unload trade batches straight onto the Bronze loading dock without pausing to check if a duplicate arrived, trusting Silver SQL (`ROW_NUMBER`) to clean duplicates later. **On the right (alternative)**, heavy tools like Flink check every trade ID with two-phase commits before saving — needed for instant bank fraud alerts, yet slower and harder to maintain on one laptop.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Our Approach (`Left Green Card` — Boxes `3, 4, 5, 10`):** `ingestion/producer.py:58-66` enforces broker durability (`acks=all`, `retries=5`), `ingestion/consumer.py:18-37` executes fast append-only SQL `INSERT` batches (`CONSUMER_BATCH_SIZE`) into unconstrained `public.raw_trades`, and `dbt` Silver (`dbt/models/staging/stg_trades.sql:4-21`) resolves any at-least-once replays deterministically via `ROW_NUMBER() OVER (PARTITION BY trade_id ORDER BY ingested_at ASC) WHERE rn = 1`.
+2. **Alternative (`Right Amber Card` — Flink / 2PC Upserts):** Stateful JVM stream engines or row-by-row `ON CONFLICT DO NOTHING` upserts prevent duplicates before disk landing, at the cost of distributed checkpoint state management and reduced insert throughput under burst market ticks.
+3. **Bottom Trade-Off Takeaway:** Pairing fast append-only ingest with downstream SQL window deduplication guarantees exact analytics (`CORRECTIONS.md:132`) with minimal operational overhead.
 
 **Files mapped to:** `ingestion/producer.py:58-66`, `ingestion/consumer.py:18-37`, `dbt/models/staging/stg_trades.sql:4-21`, `CORRECTIONS.md:132`
 
@@ -646,8 +721,12 @@ flowchart TB
 
 ![Decision 3 Local Compose vs Cloud Scale](assets/diagrams/11c-alt-postgres-vs-cloud-lakehouse.png)
 
-**What this diagram is showing (explain like I'm 10):**
-Compare our **left green card** against the **right amber upgrade card**: **left** runs completely free on one laptop using Docker Compose, 1-broker KRaft Kafka, and PostgreSQL (avoiding file-DB single-writer locks without cloud bills). **Right** shows how each layer swaps cleanly for cloud scale later: Managed MSK + `per_pair` sharded producers, Snowflake or BigQuery via dbt adapter change, and Grafana reading `/metrics/`.
+> **Simple Explanation (Explain Like I'm 10):** Compare our **left green card** against the **right amber upgrade card**: the **left** lets anyone run the entire lakehouse free on one laptop using Docker Compose, 1-broker KRaft Kafka, and PostgreSQL (avoiding file locks with zero cloud bill). The **right** shows how every layer swaps cleanly later when scaling to billions of rows: Managed Kafka (MSK), `per_pair` sharded workers, Snowflake or BigQuery via dbt adapter swap, and Grafana.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Our Approach (`Left Green Card` — Boxes `4, 9, 11, 13`):** Combines single-node KRaft Kafka (`apache/kafka:3.8.0`, zero ZooKeeper), PostgreSQL (`16/18`), Docker Compose (`docker-compose.yml:1-109`), and Django into a reproducible zero-cost local stack. PostgreSQL provides true client-server concurrency so `consumer.py`, Airflow/`dbt`, and Django never hit single-writer file locks like DuckDB or SQLite (`README.md:139`).
+2. **Production Upgrade Path (`Right Amber Card` — `README.md:140, 155-156`):** Horizontally scale ingest threads via existing `WS_MODE=per_pair` (`ingestion/settings.py:28-32`), swap single-broker Kafka for Managed MSK / Confluent Cloud (`confluent-kafka`), swap `dbt-postgres` for `dbt-snowflake` or BigQuery at multi-billion-row OLAP scale, and wire Grafana to `/metrics/` + Slack/PagerDuty to `ALERT_WEBHOOK_URL`.
+3. **Bottom Trade-Off Takeaway:** Clean modular boundaries keep local onboarding zero-cost while preserving a direct cloud scale migration path.
 
 **Files mapped to:** `docker-compose.yml:1-109`, `ingestion/settings.py:28-32`, `README.md:136-156`
 

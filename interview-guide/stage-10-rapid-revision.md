@@ -39,7 +39,13 @@
 
 ![6-Box Whiteboard Architecture Sheet](assets/diagrams/whiteboard-6box.png)
 
-- **What this picture is saying (simple story):** Live coin trades fly down the green **top-left conveyor belt** (`3–5 -> 9–12`), while daily midnight checkups ride the **middle-left scheduler** (`6–8`) to fetch official receipts and trigger cleaning tests. At the bottom (`13–14`), the website waiter reads fresh live ticks or cleaned history charts (`N` & `O`), while the orange box (`15`) watches alarms and health counters (`R, S, T`).
+> **Simple Explanation (Explain Like I'm 10):** Instead of trying to draw all `15` boxes under interview pressure, fold them into these `6` big Lego blocks you can sketch in 60 seconds: live coin ticks fly across the **top green stream belt (`3–5 -> 9–12`)**, daily candles + dbt triggers run through the **middle scheduler (`6–8`)**, cleaned metrics feed the **bottom Django & Chart.js storefront (`13–14`)** (using `<= 120s` Bronze `Arrow N` or `Spot REST Arrow P` for live ticks), and **Observability (`15`)** handles failure alerts and Prometheus `/metrics/`.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Ingestion Cluster (`Boxes 1–2 -> 3–5 & 6–8`):** Left-most Coinbase card splits live `matches` WebSocket (`Arrow A`) into `Kafka Stream Path (3–5: producer -> trades.raw -> consumer, SequenceTracker, acks=all, batched commits)` and daily `REST /candles` (`Arrow E`) into `Airflow Batch + dbt DAGs (6–8: daily_candles -> TriggerDagRunOperator -> dbt_transform)`.
+2. **Warehouse & ELT Cluster (`Boxes 9–12 -> Postgres + dbt ELT`):** Absorbs streaming raw trades (`Arrow D`) and daily candles (`Arrow F`), deduplicates via Silver views (`stg_* ROW_NUMBER`), materializes indexed Gold marts + `reconciliation` (`OK / DIVERGENT / NO_STREAM_DATA`), and runs `13 schema.yml` + SLA tests (`Arrow J`).
+3. **Serving & Observability Cluster (`Boxes 13–14 & 15`):** `Django + Gunicorn + Chart.js UI` reads Gold/Silver marts (`Arrow O`) for analytics, Bronze (`Arrow N`, `<= 120s`) or Coinbase Spot (`Arrow P`, `+ 300s FX cache`) for live cards, and exposes `4` tabs, `10` JSON APIs, `/admin/`, `/api/health/` (`200/503`), and `/metrics/` (`Arrow T`) while Airflow callbacks send failure JSON webhooks (`Arrows R, S`).
+
 - **Say while explaining:** *"Streaming ticks enter via WebSocket -> Kafka -> Postgres Bronze continuously (`Boxes 1–5 -> 9`), while Airflow pulls daily REST candles and chains dbt to deduplicate, build OHLC marts, and reconcile volume gaps (`Boxes 6–12`). Django (`Box 13`) reads Gold marts (`Arrow O`) for analytics, Bronze (`Arrow N`) or Coinbase Spot (`Arrow P`) for live curves, and exports `/metrics/` (`Arrow T`)."*
 
 ### Sheet 2: Medallion Data Flow & Quality Reconciliation (`Boxes 9–12`)
@@ -48,7 +54,12 @@
 
 ![Medallion Data Flow and Quality Reconciliation Sheet](assets/diagrams/whiteboard-medallion.png)
 
-- **What this picture is saying (simple story):** Think of sorting school photos across three folders from left to right. **Bronze** (`public.*` left card) saves every raw photo untouched even if a double print sneaks in; **Silver** (middle blue card) acts like a smart magnifying glass that hides duplicates and typos without throwing away the originals; and **Gold** (right green card) prints crisp albums, totals, and a fact-checker report card (`reconciliation`) guarded by `13` automated quality rules.
+> **Simple Explanation (Explain Like I'm 10):** Think of organizing school photos across three colored folders from left to right: **1. Bronze (left amber card)** keeps every raw unedited print safely—even duplicates; **2. Silver (middle blue card)** acts like a smart magnifying glass that hides duplicate prints and smudges without touching the originals; and **3. Gold (right green card)** publishes finished photo albums (`fact_trades`, `agg_hourly_ohlc`), daily totals, and an audit report card (`reconciliation`) verified by `13` automatic tests.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Left Card — Bronze (`Box 9: public.*`):** Append-only `public.raw_trades` (from `consumer.py`, no `UNIQUE` locks, indexed `(product_id, event_time DESC)`) and `public.raw_candles` (from `daily_candles_dag.py` via `execute_values`, indexed `(product_id, candle_time DESC)`), also directly queried by **Arrow `N`** for `<= 120s` live stream points.
+2. **Middle Card — Silver Views (`Box 10: analytics.*`, `Arrow K`):** Zero-disk `+materialized: view` SQL transforms: `stg_trades` (`ROW_NUMBER() PARTITION BY trade_id ORDER BY ingested_at ASC`, `price > 0 AND size > 0`) and `stg_candles` (`ORDER BY ingested_at DESC` latest candle wins, `volume >= 0` — queried directly by Django candle APIs), guarded by `sources.yml` SLA thresholds (`24h/48h` warn, `168h` error).
+3. **Right Card — Gold + Quality Tests (`Boxes 11–12`, `Arrows L + M`):** Materialized tables `dim_pair`, `agg_daily_volume`, `fact_trades`, `agg_hourly_ohlc` (using `post_hook` composite DESC indexes + `array_agg(price ORDER BY event_time)[1]` open/close), and `reconciliation` (`official LEFT JOIN my_daily` with `NULLIF` guard emitting `NO_STREAM_DATA | DIVERGENT | OK`), validated by `13` `unique`, `not_null`, and `accepted_values` tests.
 
 ### Sheet 3: Analytics `1W` AJAX Flow & Live Hybrid Decision (`Boxes 10, 13, 14`)
 
@@ -56,7 +67,17 @@
 
 ![Analytics 1W AJAX Flow and Hybrid Live Decision Sheet](assets/diagrams/whiteboard-ajax-hybrid.png)
 
-- **What this picture is saying (simple story):** The top strip traces clicking **`1W`** (`4` hops from button tap -> currency lookup -> database -> redrawn candlestick canvas without reloading). The bottom tree shows how the **Live Stream** acts like a smart traffic light: if our own warehouse received a trade in the last `120s` (green upper box), show real live ticks; if our conveyor belt stopped (reddish middle box), call Coinbase directly for spot price, or show our last saved price if Wi-Fi is offline so the screen never crashes.
+> **Simple Explanation (Explain Like I'm 10):** This cheat sheet shows the **two live UI tricks** side by side: the **top strip (A)** walks through how clicking **`1W`** swaps candlestick bars in `4` crisp steps without reloading the page; the **bottom decision tree (B)** shows how the Live card acts like a smart traffic cop — reading our local database (`postgres_stream`) if trades arrived within `120` seconds, calling Coinbase (`coinbase_ticker`) if our stream paused, or gracefully displaying saved history (`postgres_cached`) if Wi-Fi drops so the tab never crashes.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Top Lane A — Analytics `1W` In-Place AJAX Zoom (`4` Steps):**
+   - `(1)` Click `1W` (`data-days="7"`) triggers async `fetch("/api/candles/?pair=BTC-USD&days=7&currency=INR")`.
+   - `(2)` `views.candles_api` validates pair, clamps `days` (`1..365`), and checks `300s` `_FX_CACHE` (fetching `/exchange-rates` outside `_FX_LOCK`).
+   - `(3)` `repository` queries `analytics.stg_candles ORDER BY day DESC LIMIT 7`, reverses chronological order, and applies `(amt / from_rate) * to_rate`.
+   - `(4)` Canvas redraws with `computeCandleBounds` (`8%` headroom), custom `wickPlugin` H/L bars, and URL `history.replaceState(?zoom=1W)`.
+2. **Bottom Lane B — `120s` Hybrid Live Decision Tree (`services.get_live_stream_snapshot`):**
+   - Query Bronze (`Arrow N`, `get_raw_trade_points(limit=60)`): if newest `event_time <= 120s` -> return `source = "postgres_stream"`.
+   - Otherwise (`> 120s` or `source=coinbase`) call Coinbase Spot Ticker (`Arrow P`, `3s` timeout): HTTP `200 OK` -> `source = "coinbase_ticker"`; on HTTP error/offline -> cleanly fall back to `"postgres_cached"` (if DB rows exist) or `"unavailable"`.
 
 ---
 

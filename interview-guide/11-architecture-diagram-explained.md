@@ -10,7 +10,14 @@ Rendered diagram (locked in Stage 1.5 across all chapters):
 
 ![Approved Crypto Lakehouse Component Diagram](assets/diagrams/02-architecture-components.png)
 
-> **What this master diagram is saying (explain like I'm 10):** Picture this project as an automated coin-price newspaper and fact-checker across five colored zones from top to bottom. **At the top (`1–2`)**, Coinbase broadcasts live trades continuously and publishes daily summary sheets. **On the green left track (`3–5`)**, a fast relay team catches every live trade and drops it onto a conveyor belt (`Kafka`) into PostgreSQL (`9`). **On the beige right track (`6–8`)**, a nightly scheduler collects official daily candles and tells our SQL kitchen (`10–12`) to wash away duplicates, build charts, and check `13` safety rules. **At the bottom (`13–15`)**, Django serves live tickers and interactive graphs to your browser while ringing failure alarms and sharing health vitals with Prometheus.
+> **Simple Explanation (Explain Like I'm 10):** Read this blueprint from **top to bottom like a five-story factory**. **Floor 1 (top)** is Coinbase outside the building sending live trades (`1`) and daily price books (`2`). **Floor 2** splits the work into two teams: a **green non-stop conveyor belt (`3–5`)** catching live ticks every second, and an **Airflow scheduler office (`6–8`)** collecting nightly snapshots and triggering our cleaner robot. **Floor 3 (blue)** is the PostgreSQL storage vault (`9`) feeding Silver clean views (`10`), Gold summary tables (`11`), and `13` data quality inspectors (`12`). **Floor 4 (bottom)** is our Django storefront (`13`) painting interactive charts (`14`), ringing failure alarms, and sharing vitals with Prometheus (`15`).
+
+**Detailed Explanation (Step-by-Step):**
+1. **Zone 1 — External Sources (`Boxes 1–2`):** `Box 1` (`wss://ws-feed.exchange.coinbase.com`, `ingestion/settings.py:27`) streams continuous trades (`Arrow A`), while `Box 2` provides `/candles`, `/ticker`, and `/v2/exchange-rates` (`Arrows E, P`).
+2. **Zone 2a — Streaming Lane (`Boxes 3–5`):** `ingestion/producer.py:1-204` (`Box 3`) tracks per-pair sequence gaps with a thread lock and publishes to Kafka (`apache/kafka:3.8.0` KRaft `:9092`, `Box 4`, `Arrow B` with `acks=all`). `ingestion/consumer.py:1-105` (`Box 5`, group `trade-loader`) polls batches (`Arrow C`) and executes SQL `INSERT` batches (`Arrow D`).
+3. **Zone 2b — Batch Orchestration (`Boxes 6–8`):** `daily_candles` (`Box 6`, `airflow/dags/daily_candles_dag.py:1-115`) runs `@daily`, unpacks Coinbase arrays, loads `raw_candles` via `execute_values` (`Arrow F`), triggers `dbt_transform` (`Box 8`, `airflow/dags/dbt_run_dag.py:1-29`, `Arrow G`), and both persist scheduler metadata inside `airflow-db` (`Box 7`, `Arrows H, I`).
+4. **Zone 3 — Warehouse Medallion & Quality (`Boxes 9–12`):** Raw append-only Bronze tables (`Box 9`) feed Silver deduplication views (`Box 10`: `stg_trades` `ROW_NUMBER` ASC, `stg_candles` DESC, `Arrow K`), indexed Gold marts (`Box 11`: `dim_pair`, `fact_trades`, `agg_hourly_ohlc`, `agg_daily_volume`, `reconciliation`, `Arrow L`), and `13` schema/freshness gates (`Box 12`, `Arrow M`, `dbt/models/schema.yml:1-46`) triggered by `dbt run >> dbt test` (`Arrow J`).
+5. **Zone 4 — Web Serving & Observability (`Boxes 13–15`):** `Django + Gunicorn + WhiteNoise` (`Box 13`, `:8000`) queries Bronze (`Arrow N`, `<= 120s` live), Gold/Silver (`Arrow O`), and Coinbase Spot/FX (`Arrow P`) to power 4 Chart.js tabs + JSON APIs + read-only `/admin/` (`Box 14`, `Arrow Q`). Failures post JSON webhooks (`Arrows R, S`, `Box 15`), and Prometheus polls `/metrics/` (`Arrow T`).
 
 <details>
 <summary>Canonical Mermaid source (locked in Stage 1.5)</summary>
@@ -1111,7 +1118,12 @@ Suppose you are viewing **`Analytics & OHLC`** ([`assets/screens/03-analytics-oh
 
 ![Original Nov 25 README ASCII Diagram](assets/diagrams/00-old-readme-architecture.png)
 
-> **What this before-picture shows (simple story):** This early 8-box drawing shows the starter sketch before adding our second dbt scheduler (`dbt_transform`), the metadata keeper (`airflow-db`), fast shortcuts directly to raw/spot prices (`N` & `P`), alert bells, and Prometheus gauges—and notice the orange `daily` arrow pointed *left* toward Coinbase by mistake instead of *in* from Coinbase.
+> **Simple Explanation (Explain Like I'm 10):** Think of this early `8`-box drawing as the very first rough map drawn on Day 1 (`commit 30d5c3e`). It shows trades coming in at the top and daily candles below, **but notice two bugs**: the orange `daily` arrow points backwards toward Coinbase (as if Airflow sent candles out instead of downloading them), and half the real project—the second `dbt_transform` robot, `airflow-db`, live shortcuts, failure bells, and Prometheus gauges—isn't even drawn yet!
+
+**Detailed Explanation (Step-by-Step):**
+1. **Top Streaming Line (`Coinbase WebSocket -> producer.py -> Kafka -> consumer.py -> PostgreSQL`):** Correctly shows live market ticks flowing through Python workers and Kafka (`trades.raw`) into Bronze landing tables (`public.raw_*`), though it omitted `WS_MODE`, `SequenceTracker`, `SIGTERM` flushing, and `BATCH_COMMIT_SIZE`.
+2. **Dashed Orange Left Arrow (`Airflow DAG -> Coinbase REST /candles`, marked `daily`):** Historical directional error in commit `30d5c3e`—visually implied Airflow pushed data left toward Coinbase instead of pulling `/candles` inward into `raw_candles`.
+3. **Bottom Transformation & Serving Stack (`PostgreSQL -> dbt -> Django`):** Showed `staging` views feeding `marts` tables and `dbt tests`, then Django reading gold tables, **while completely omitting** `dbt_transform` chaining (`Arrow G`), `airflow-db` (`Box 7`), sub-second `public.raw_trades` live reads (`Arrow N`), Coinbase Spot/FX REST fetches (`Arrow P`), Gunicorn/WhiteNoise serving (`Box 13`), failure webhook alerts (`Box 15`), and `/metrics/` scraping (`Arrow T`).
 
 ### Verified Commit Timeline (`git diff --shortstat 30d5c3e HEAD`: `61 files changed, +4,955 insertions, -34 deletions`)
 
@@ -1133,7 +1145,12 @@ Use this **6-box skeleton** (`Boxes 1–15` grouped into 6 logical blocks) for f
 
 ![6-Box Whiteboard Architecture View](assets/diagrams/whiteboard-6box.png)
 
-> **What this 6-box map is saying (simple story):** To sketch the whole platform in under a minute, fold the `15` boxes into `6` big team clusters: **Coinbase feeds (`1–2`)** feed **Live streaming (`3–5`)** and **Nightly batch + cleaning triggers (`6–8`)** into our **Warehouse kitchen + 13 inspectors (`9–12`)**, which supplies the **Website & Charts (`13–14`)** while **Alarms & Prometheus (`15`)** watch over failures and health counts.
+> **Simple Explanation (Explain Like I'm 10):** Instead of trying to draw all `15` boxes under interview pressure, fold them into these `6` big Lego blocks you can sketch in 60 seconds: live coin ticks fly across the **top green stream belt (`3–5 -> 9–12`)**, daily candles + dbt triggers run through the **middle scheduler (`6–8`)**, cleaned metrics feed the **bottom Django & Chart.js storefront (`13–14`)** (using `<= 120s` Bronze `Arrow N` or `Spot REST Arrow P` for live ticks), and **Observability (`15`)** handles failure alerts and Prometheus `/metrics/`.
+
+**Detailed Explanation (Step-by-Step):**
+1. **Ingestion Cluster (`Boxes 1–2 -> 3–5 & 6–8`):** Left-most Coinbase card splits live `matches` WebSocket (`Arrow A`) into `Kafka Stream Path (3–5: producer -> trades.raw -> consumer, SequenceTracker, acks=all, batched commits)` and daily `REST /candles` (`Arrow E`) into `Airflow Batch + dbt DAGs (6–8: daily_candles -> TriggerDagRunOperator -> dbt_transform)`.
+2. **Warehouse & ELT Cluster (`Boxes 9–12 -> Postgres + dbt ELT`):** Absorbs streaming raw trades (`Arrow D`) and daily candles (`Arrow F`), deduplicates via Silver views (`stg_* ROW_NUMBER`), materializes indexed Gold marts + `reconciliation` (`OK / DIVERGENT / NO_STREAM_DATA`), and runs `13 schema.yml` + SLA tests (`Arrow J`).
+3. **Serving & Observability Cluster (`Boxes 13–14 & 15`):** `Django + Gunicorn + Chart.js UI` reads Gold/Silver marts (`Arrow O`) for analytics, Bronze (`Arrow N`, `<= 120s`) or Coinbase Spot (`Arrow P`, `+ 300s FX cache`) for live cards, and exposes `4` tabs, `10` JSON APIs, `/admin/`, `/api/health/` (`200/503`), and `/metrics/` (`Arrow T`) while Airflow callbacks send failure JSON webhooks (`Arrows R, S`).
 
 ### 60-Second Spoken Architecture Pitch *(Practice Aloud)*
 
@@ -1217,13 +1234,25 @@ Use this **6-box skeleton** (`Boxes 1–15` grouped into 6 logical blocks) for f
 
 ![Historical Nov 25 README Architecture Diagram](assets/diagrams/00-old-readme-architecture.png)
 
-*What the old Nov 25 picture showed:* An `8`-box rough draft missing the `dbt_transform` automation DAG, separate `airflow-db`, live bypass reads (`Arrows N/P`), and observability (`Box 15`), with the dashed orange arrow accidentally facing outbound instead of inbound from Coinbase.
+> **Simple Explanation (Explain Like I'm 10):** Think of this early `8`-box drawing as the very first rough map drawn on Day 1 (`commit 30d5c3e`). It shows trades coming in at the top and daily candles below, **but notice two bugs**: the orange `daily` arrow points backwards toward Coinbase (as if Airflow sent candles out instead of downloading them), and half the real project—the second `dbt_transform` robot, `airflow-db`, live shortcuts, failure bells, and Prometheus gauges—isn't even drawn yet!
+
+**Detailed Explanation (Step-by-Step):**
+1. **Top Streaming Line (`Coinbase WebSocket -> producer.py -> Kafka -> consumer.py -> PostgreSQL`):** Correctly shows live market ticks flowing through Python workers and Kafka (`trades.raw`) into Bronze landing tables (`public.raw_*`), though it omitted `WS_MODE`, `SequenceTracker`, `SIGTERM` flushing, and `BATCH_COMMIT_SIZE`.
+2. **Dashed Orange Left Arrow (`Airflow DAG -> Coinbase REST /candles`, marked `daily`):** Historical directional error in commit `30d5c3e`—visually implied Airflow pushed data left toward Coinbase instead of pulling `/candles` inward into `raw_candles`.
+3. **Bottom Transformation & Serving Stack (`PostgreSQL -> dbt -> Django`):** Showed `staging` views feeding `marts` tables and `dbt tests`, then Django reading gold tables, **while completely omitting** `dbt_transform` chaining (`Arrow G`), `airflow-db` (`Box 7`), sub-second `public.raw_trades` live reads (`Arrow N`), Coinbase Spot/FX REST fetches (`Arrow P`), Gunicorn/WhiteNoise serving (`Box 13`), failure webhook alerts (`Box 15`), and `/metrics/` scraping (`Arrow T`).
 
 ### Updated Diagram Applied to [`README.md:7-11`](../README.md#L7-L11)
 
 ![Updated Full-Pipeline Architecture Diagram](assets/diagrams/02-architecture-components.png)
 
-*What the updated picture shows:* Every real data stream, storage vault, automated quality check, live chart API, failure webhook, and `/metrics/` health probe running in the repository today (`15` verified boxes & `20` labeled arrows).
+> **Simple Explanation (Explain Like I'm 10):** Read this blueprint from **top to bottom like a five-story factory**. **Floor 1 (top)** is Coinbase outside the building sending live trades (`1`) and daily price books (`2`). **Floor 2** splits the work into two teams: a **green non-stop conveyor belt (`3–5`)** catching live ticks every second, and an **Airflow scheduler office (`6–8`)** collecting nightly snapshots and triggering our cleaner robot. **Floor 3 (blue)** is the PostgreSQL storage vault (`9`) feeding Silver clean views (`10`), Gold summary tables (`11`), and `13` data quality inspectors (`12`). **Floor 4 (bottom)** is our Django storefront (`13`) painting interactive charts (`14`), ringing failure alarms, and sharing vitals with Prometheus (`15`).
+
+**Detailed Explanation (Step-by-Step):**
+1. **Zone 1 — External Sources (`Boxes 1–2`):** `Box 1` (`wss://ws-feed.exchange.coinbase.com`, `ingestion/settings.py:27`) streams continuous trades (`Arrow A`), while `Box 2` provides `/candles`, `/ticker`, and `/v2/exchange-rates` (`Arrows E, P`).
+2. **Zone 2a — Streaming Lane (`Boxes 3–5`):** `ingestion/producer.py:1-204` (`Box 3`) tracks per-pair sequence gaps with a thread lock and publishes to Kafka (`apache/kafka:3.8.0` KRaft `:9092`, `Box 4`, `Arrow B` with `acks=all`). `ingestion/consumer.py:1-105` (`Box 5`, group `trade-loader`) polls batches (`Arrow C`) and executes SQL `INSERT` batches (`Arrow D`).
+3. **Zone 2b — Batch Orchestration (`Boxes 6–8`):** `daily_candles` (`Box 6`, `airflow/dags/daily_candles_dag.py:1-115`) runs `@daily`, unpacks Coinbase arrays, loads `raw_candles` via `execute_values` (`Arrow F`), triggers `dbt_transform` (`Box 8`, `airflow/dags/dbt_run_dag.py:1-29`, `Arrow G`), and both persist scheduler metadata inside `airflow-db` (`Box 7`, `Arrows H, I`).
+4. **Zone 3 — Warehouse Medallion & Quality (`Boxes 9–12`):** Raw append-only Bronze tables (`Box 9`) feed Silver deduplication views (`Box 10`: `stg_trades` `ROW_NUMBER` ASC, `stg_candles` DESC, `Arrow K`), indexed Gold marts (`Box 11`: `dim_pair`, `fact_trades`, `agg_hourly_ohlc`, `agg_daily_volume`, `reconciliation`, `Arrow L`), and `13` schema/freshness gates (`Box 12`, `Arrow M`, `dbt/models/schema.yml:1-46`) triggered by `dbt run >> dbt test` (`Arrow J`).
+5. **Zone 4 — Web Serving & Observability (`Boxes 13–15`):** `Django + Gunicorn + WhiteNoise` (`Box 13`, `:8000`) queries Bronze (`Arrow N`, `<= 120s` live), Gold/Silver (`Arrow O`), and Coinbase Spot/FX (`Arrow P`) to power 4 Chart.js tabs + JSON APIs + read-only `/admin/` (`Box 14`, `Arrow Q`). Failures post JSON webhooks (`Arrows R, S`, `Box 15`), and Prometheus polls `/metrics/` (`Arrow T`).
 
 *Key upgrades from the historical sketch to the verified `15`-box / `20`-arrow diagram in [`README.md:7-11`](../README.md#L7-L11):*
 1. **Corrected Arrow `E` direction:** Coinbase REST `/candles` flows **inbound** to Airflow (`[2] -> [6]`), rather than Airflow pointing outward to Coinbase.
